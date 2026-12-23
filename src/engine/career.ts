@@ -814,3 +814,236 @@ export function resolveProceduralContract(
     },
   };
 }
+
+export interface ConvoyGroupSummary {
+  vehicles: VehicleKind[];
+  totalKg: number;
+}
+
+export interface OptimalPartitionResult {
+  tier: number;
+  groups: ConvoyGroupSummary[];
+  peakKg: number;
+  spreadKg: number;
+}
+
+export interface OptimalConvoyHint {
+  tier: number;
+  groupCount: number;
+  mode: 'single' | 'partition';
+  userGroups: ConvoyGroupSummary[];
+  userPeakKg: number;
+  suggestedGroups: ConvoyGroupSummary[];
+  suggestedPeakKg: number;
+  suggestedLabel: string;
+  bestValueSingle?: ConvoyGroupSummary & { reward: number };
+  nextLightestKg: number | null;
+  isOptimal: boolean;
+}
+
+export function getTierGroupLabel(tier: number): string {
+  if (tier === 2) return 'Pairs';
+  if (tier === 3) return 'Triplets';
+  if (tier === 4) return 'Quads';
+  return `${tier}-Convoys`;
+}
+
+function summarizeGroup(kinds: VehicleKind[]): ConvoyGroupSummary {
+  const sorted = [...kinds].sort((a, b) => VEHICLE_SPECS[b].mass - VEHICLE_SPECS[a].mass);
+  const totalKg = sorted.reduce((sum, k) => sum + VEHICLE_SPECS[k].mass, 0);
+  return { vehicles: sorted, totalKg };
+}
+
+/**
+ * Computes the exact minimax-peak (tie-break: min spread) partition of a vehicle pool
+ * into equal-sized convoy groups of size `tier` (2, 3, or 4).
+ */
+export function computeOptimalConvoyPartition(
+  tier: number,
+  vehiclePool?: VehicleKind[]
+): OptimalPartitionResult | null {
+  if (tier < 2 || tier > 4) return null;
+  const source: VehicleKind[] =
+    vehiclePool && vehiclePool.length >= tier * 2
+      ? vehiclePool.slice(0, Math.floor(vehiclePool.length / tier) * tier)
+      : VEHICLE_LIST.slice(0, Math.floor(VEHICLE_LIST.length / tier) * tier).map((v) => v.kind);
+  const groupCount = Math.floor(source.length / tier);
+  if (groupCount < 2) return null;
+
+  const n = groupCount * tier;
+  const items = source.slice(0, n);
+  const weights = items.map((k) => VEHICLE_SPECS[k].mass);
+  const used = new Array<boolean>(n).fill(false);
+  const currentGroups: number[][] = [];
+  let bestGroups: number[][] = [];
+  let bestPeak = Infinity;
+  let bestSpread = Infinity;
+
+  const pickGroupMembers = (
+    groupIdx: number,
+    memberIdx: number,
+    startIdx: number,
+    group: number[]
+  ): void => {
+    if (memberIdx === tier) {
+      currentGroups.push(group.slice());
+      if (groupIdx + 1 === groupCount) {
+        let peak = -Infinity;
+        let minW = Infinity;
+        for (const g of currentGroups) {
+          let sum = 0;
+          for (const idx of g) sum += weights[idx];
+          if (sum > peak) peak = sum;
+          if (sum < minW) minW = sum;
+        }
+        const spread = peak - minW;
+        if (peak < bestPeak || (peak === bestPeak && spread < bestSpread)) {
+          bestPeak = peak;
+          bestSpread = spread;
+          bestGroups = currentGroups.map((g) => g.slice());
+        }
+      } else {
+        // Canonical ordering: next group must start with the first unused item
+        let firstUnused = 0;
+        while (firstUnused < n && used[firstUnused]) firstUnused++;
+        used[firstUnused] = true;
+        pickGroupMembers(groupIdx + 1, 1, firstUnused + 1, [firstUnused]);
+        used[firstUnused] = false;
+      }
+      currentGroups.pop();
+      return;
+    }
+
+    for (let i = startIdx; i < n; i++) {
+      if (used[i]) continue;
+      used[i] = true;
+      group.push(i);
+      pickGroupMembers(groupIdx, memberIdx + 1, i + 1, group);
+      group.pop();
+      used[i] = false;
+    }
+  };
+
+  used[0] = true;
+  pickGroupMembers(0, 1, 1, [0]);
+  used[0] = false;
+
+  const groups = bestGroups
+    .map((g) => summarizeGroup(g.map((idx) => items[idx])))
+    .sort((a, b) => b.totalKg - a.totalKg);
+
+  return {
+    tier,
+    groups,
+    peakKg: bestPeak,
+    spreadKg: bestSpread,
+  };
+}
+
+/**
+ * Generates post-selection optimal convoy advice for both single-group picks (e.g., 1st 4× quad)
+ * and completed multi-group partitions (e.g., 2–3 triplets or 2–4 pairs).
+ */
+export function computeOptimalConvoyHint(
+  tier: number,
+  userGroups: VehicleKind[][],
+  maxPassedKg: number
+): OptimalConvoyHint | null {
+  if (tier < 2 || userGroups.length === 0) return null;
+
+  const userGroupSummaries = userGroups.map((g) => summarizeGroup(g));
+  const userPeakKg = userGroupSummaries.reduce((m, g) => Math.max(m, g.totalKg), 0);
+  const usedFlat = userGroups.flat();
+  const usedSet = new Set<VehicleKind>(usedFlat);
+  const remaining = VEHICLE_LIST.filter((v) => !usedSet.has(v.kind));
+  const nextLightestKg =
+    remaining.length >= tier
+      ? remaining.slice(0, tier).reduce((sum, v) => sum + v.mass, 0)
+      : null;
+
+  if (userGroups.length === 1) {
+    const safestKinds = VEHICLE_LIST.slice(0, tier).map((v) => v.kind);
+    const safest = summarizeGroup(safestKinds);
+    const safestReward = calcBonusConvoyReward(safestKinds, tier);
+
+    // Enumerate all C(9, tier) combos to find best-value combo within maxPassedKg
+    let bestValueSingle: (ConvoyGroupSummary & { reward: number }) | undefined;
+    if (maxPassedKg >= safest.totalKg) {
+      const allKinds = VEHICLE_LIST.map((v) => v.kind);
+      const combo: VehicleKind[] = [];
+      let bestReward = safestReward;
+      let bestKinds: VehicleKind[] | null = null;
+      let bestMass = safest.totalKg;
+
+      const dfs = (start: number) => {
+        if (combo.length === tier) {
+          const mass = combo.reduce((s, k) => s + VEHICLE_SPECS[k].mass, 0);
+          if (mass <= maxPassedKg) {
+            const reward = calcBonusConvoyReward(combo, tier);
+            if (reward > bestReward || (reward === bestReward && mass < bestMass)) {
+              bestReward = reward;
+              bestMass = mass;
+              bestKinds = combo.slice();
+            }
+          }
+          return;
+        }
+        for (let i = start; i <= allKinds.length - (tier - combo.length); i++) {
+          combo.push(allKinds[i]);
+          dfs(i + 1);
+          combo.pop();
+        }
+      };
+      dfs(0);
+      if (bestKinds && bestReward > safestReward) {
+        bestValueSingle = { ...summarizeGroup(bestKinds), reward: bestReward };
+      }
+    }
+
+    const userReward = calcBonusConvoyReward(userGroups[0], tier);
+    const isOptimal =
+      bestValueSingle && userPeakKg <= maxPassedKg
+        ? userReward >= bestValueSingle.reward
+        : userPeakKg <= safest.totalKg + 50;
+
+    return {
+      tier,
+      groupCount: 1,
+      mode: 'single',
+      userGroups: userGroupSummaries,
+      userPeakKg,
+      suggestedGroups: [safest],
+      suggestedPeakKg: safest.totalKg,
+      suggestedLabel: `Lightest ${tier}× Combo`,
+      bestValueSingle,
+      nextLightestKg,
+      isOptimal,
+    };
+  }
+
+  // Multi-group partition advice
+  const samePoolOpt = computeOptimalConvoyPartition(tier, usedFlat);
+  const lightestPoolKinds = VEHICLE_LIST.slice(0, userGroups.length * tier).map((v) => v.kind);
+  const lightestPoolOpt = computeOptimalConvoyPartition(tier, lightestPoolKinds);
+  if (!samePoolOpt) return null;
+
+  const useLightest =
+    lightestPoolOpt !== null && lightestPoolOpt.peakKg < samePoolOpt.peakKg - 50;
+  const chosen = useLightest ? lightestPoolOpt : samePoolOpt;
+  const suggestedLabel = useLightest
+    ? `Optimal ${userGroups.length} Balanced ${getTierGroupLabel(tier)}`
+    : `Optimal ${tier}× ${getTierGroupLabel(tier)}`;
+
+  return {
+    tier,
+    groupCount: userGroups.length,
+    mode: 'partition',
+    userGroups: userGroupSummaries,
+    userPeakKg,
+    suggestedGroups: chosen.groups,
+    suggestedPeakKg: chosen.peakKg,
+    suggestedLabel,
+    nextLightestKg,
+    isOptimal: userPeakKg <= chosen.peakKg + 50,
+  };
+}

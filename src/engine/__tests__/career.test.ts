@@ -9,6 +9,8 @@ import {
   calcMainCollapseFee,
   CAREER_CONTRACTS,
   CAREER_SHOP_ITEMS,
+  computeOptimalConvoyHint,
+  computeOptimalConvoyPartition,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
   createInitialCareerState,
@@ -587,5 +589,44 @@ describe('Engineering Career Economy & Progression', () => {
         }
       }
     }
+  });
+
+  it('computes optimal balanced convoy partitions and single-combo puzzle hints', () => {
+    // 3x all 9 vehicles -> 3 balanced triplets (min peak 44.5 t, spread 2.0 t)
+    const tri9 = computeOptimalConvoyPartition(3)!;
+    expect(tri9).not.toBeNull();
+    expect(tri9.groups.length).toBe(3);
+    expect(tri9.groups.every((g) => g.vehicles.length === 3)).toBe(true);
+    expect(new Set(tri9.groups.flatMap((g) => g.vehicles)).size).toBe(9);
+    expect(tri9.peakKg).toBe(44500);
+    expect(tri9.spreadKg).toBe(2000);
+
+    // 3x 6 lightest vehicles -> 2 balanced triplets
+    const tri6 = computeOptimalConvoyPartition(3, ['car', 'pickup', 'ambulance', 'bus', 'fire-truck', 'dump-truck'])!;
+    expect(tri6.groups.length).toBe(2);
+    expect(tri6.peakKg).toBe(24500);
+
+    // 2x 8 lightest vehicles -> 4 balanced pairs (peak 27.5 t)
+    const pairs8 = computeOptimalConvoyPartition(2)!;
+    expect(pairs8.groups.length).toBe(4);
+    expect(pairs8.peakKg).toBe(27500);
+
+    // 4x 8 lightest vehicles -> 2 balanced quads (peak 48.2 t, spread 0.2 t)
+    const quads8 = computeOptimalConvoyPartition(4)!;
+    expect(quads8.groups.length).toBe(2);
+    expect(quads8.peakKg).toBe(48200);
+    expect(quads8.spreadKg).toBe(200);
+
+    // Single 4x quad pick (sub-optimal) suggests lightest 4x combo (18.2 t) & next lightest from remaining
+    const singleHint = computeOptimalConvoyHint(4, [['car', 'pickup', 'ambulance', 'fire-truck']], 17500)!;
+    expect(singleHint.mode).toBe('single');
+    expect(singleHint.isOptimal).toBe(false);
+    expect(singleHint.suggestedPeakKg).toBe(18200);
+    expect(singleHint.nextLightestKg).toBe(9000 + 16000 + 22000 + 26000);
+
+    // With higher Max Passed (40 t), bestValueSingle finds a higher-paying combo <= 40 t
+    const valueHint = computeOptimalConvoyHint(4, [['car', 'pickup', 'ambulance', 'bus']], 40000)!;
+    expect(valueHint.bestValueSingle).toBeDefined();
+    expect(valueHint.bestValueSingle!.totalKg).toBeLessThanOrEqual(40000);
   });
 });
