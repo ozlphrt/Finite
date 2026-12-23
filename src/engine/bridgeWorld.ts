@@ -469,17 +469,14 @@ export class BridgeWorld {
     this.rebuildCoupledSystem();
     this.breakable = false;
     this.startTest(true);
-    // Start with traffic immediately visible on the monumental span at uniform speed
-    this.spawnShowcaseVehicle('semi', -8.0);
-    this.spawnShowcaseVehicle('car', 5.5);
+    // Start with slower semi ahead and zippier car behind for natural varied speeds
+    this.spawnShowcaseVehicle('semi', -2.0);
+    this.spawnShowcaseVehicle('car', -13.0);
   }
 
-  /** Spawn an ambient Welcome showcase vehicle cruising at a uniform scenic speed. */
+  /** Spawn an ambient Welcome showcase vehicle using its natural realistic speed. */
   spawnShowcaseVehicle(kind: VehicleKind, xOverride?: number): VehicleState {
-    const SHOWCASE_SPEED = 3.2;
     const v = this.spawnVehicle(kind, false);
-    v.speedOverride = SHOWCASE_SPEED;
-    v.vx = SHOWCASE_SPEED;
     if (xOverride !== undefined) {
       v.x = xOverride;
       v.prevX = xOverride;

@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BridgeOutcome } from '../engine/bridgeTypes';
 
+export type DemoScene =
+  | 'showcase'
+  | 'briefing'
+  | 'build-template'
+  | 'build-material'
+  | 'build-scope'
+  | 'build-deck'
+  | 'build-ready-test'
+  | 'bonus-intro'
+  | 'bonus-convoy'
+  | 'bonus-risk';
+
 interface DemoAction {
   type: 'hover' | 'click';
   target: string;
@@ -14,6 +26,7 @@ interface DemoPostAction {
 
 interface DemoStep {
   id: number;
+  scene: DemoScene;
   audio: string;
   caption: string;
   actions: DemoAction[];
@@ -24,147 +37,131 @@ interface DemoStep {
 const DEMO_STEPS: DemoStep[] = [
   {
     id: 1,
+    scene: 'showcase',
     audio: 'step-01.mp3',
     caption:
-      'Welcome to Finite! Under the hood is a real-time 2D finite element physics engine — combining an engineering design challenge and a high-stakes load-packing puzzle.',
-    actions: [
-      { type: 'hover', target: 'briefing-modal', atPct: 0.04 },
-      { type: 'hover', target: 'briefing-title', atPct: 0.42 },
-      { type: 'hover', target: 'briefing-fleet', atPct: 0.72 },
-    ],
+      'Welcome to Finite! Watch this bridge bend under live traffic — under the hood is a real-time 2D finite element physics solver: an engineering design lab and load-packing puzzle.',
+    actions: [{ type: 'hover', target: 'fea-canvas', atPct: 0.12 }],
   },
   {
     id: 2,
+    scene: 'briefing',
     audio: 'step-02.mp3',
     caption:
-      'Every mission begins on the Briefing screen: inspect span, pier pads, spacing mode, required vehicle weights, tolls, total payout, available cash, and the 12% fail fee.',
+      'Every mission starts on the Contract Briefing screen: canyon span, pier pads, spacing, required fleet tonnages & tolls, payout, cash, and 12% fail fee. Use New Site for fresh procedural runs.',
     actions: [
-      { type: 'hover', target: 'briefing-specs', atPct: 0.08 },
-      { type: 'hover', target: 'briefing-fleet', atPct: 0.36 },
-      { type: 'hover', target: 'briefing-payout', atPct: 0.68 },
-    ],
-  },
-  {
-    id: 3,
-    audio: 'step-03.mp3',
-    caption:
-      'Hit New Site for procedurally varied spans, pier pads, and fleets. Visit the Shop to unlock stronger materials and templates. Now let’s step into Build Mode.',
-    actions: [
-      { type: 'hover', target: 'briefing-reroll', atPct: 0.1 },
-      { type: 'hover', target: 'briefing-shop', atPct: 0.46 },
-      { type: 'hover', target: 'briefing-start', atPct: 0.8 },
+      { type: 'hover', target: 'briefing-specs', atPct: 0.06 },
+      { type: 'hover', target: 'briefing-fleet', atPct: 0.34 },
+      { type: 'hover', target: 'briefing-payout', atPct: 0.62 },
+      { type: 'hover', target: 'briefing-reroll', atPct: 0.82 },
     ],
     afterAudioActions: [{ type: 'click', target: 'briefing-start' }],
   },
   {
-    id: 4,
-    audio: 'step-04.mp3',
+    id: 3,
+    scene: 'build-template',
+    audio: 'step-03.mp3',
     caption:
-      'The left dock tracks your Company Cash while the top banner updates Build Cost, Payout, and Est. Profit live. Step 1: compare a compact Pier against a Warren truss.',
+      'Keep your build cost within Company Cash while the top banner updates profit live. Step 1, Bridge Templates: compare an economical center Pier against a stronger Warren truss.',
     actions: [
       { type: 'hover', target: 'bankroll-card', atPct: 0.06 },
-      { type: 'hover', target: 'econ-banner', atPct: 0.3 },
-      { type: 'click', target: 'tile-template', atPct: 0.54 },
-      { type: 'click', target: 'tpl-pier', atPct: 0.68 },
-      { type: 'click', target: 'tpl-warren', atPct: 0.84 },
+      { type: 'hover', target: 'econ-banner', atPct: 0.26 },
+      { type: 'hover', target: 'tile-template', atPct: 0.48 },
+      { type: 'click', target: 'tpl-pier', atPct: 0.62 },
+      { type: 'click', target: 'tpl-warren', atPct: 0.80 },
+    ],
+  },
+  {
+    id: 4,
+    scene: 'build-material',
+    audio: 'step-04.mp3',
+    caption:
+      'Step 2 — Timber ($90/m) is lightest & cheapest; Concrete Pier ($240/m) is heaviest with 3,600 kN crushing capacity for vertical piers; Steel is ~4× lighter than concrete & strongest in tension.',
+    actions: [
+      { type: 'hover', target: 'tile-material', atPct: 0.04 },
+      { type: 'hover', target: 'mat-timber', atPct: 0.18 },
+      { type: 'hover', target: 'mat-pier', atPct: 0.42 },
+      { type: 'hover', target: 'mat-steel', atPct: 0.72 },
     ],
   },
   {
     id: 5,
+    scene: 'build-scope',
     audio: 'step-05.mp3',
     caption:
-      'Step 2 — Timber vs. Steel vs. Concrete: Timber ($90/m) is lightest & cheapest; Concrete Pier ($240/m) is heaviest with 3,600 kN crushing strength for vertical piers; Steel ($180/m) is ~4× lighter than concrete & strongest in tension for upper trusses.',
+      'Pick All, Top, Under, or Single to mix materials smartly — heavy concrete piers underneath and lightweight timber or steel on top so the span won’t sag. Click bars to paint, or drag to brace!',
     actions: [
-      { type: 'click', target: 'tile-material', atPct: 0.04 },
-      { type: 'hover', target: 'mat-timber', atPct: 0.2 },
-      { type: 'hover', target: 'mat-pier', atPct: 0.44 },
-      { type: 'hover', target: 'mat-steel', atPct: 0.7 },
+      { type: 'hover', target: 'scope-all', atPct: 0.12 },
+      { type: 'hover', target: 'scope-under', atPct: 0.30 },
+      { type: 'hover', target: 'scope-top', atPct: 0.46 },
+      { type: 'hover', target: 'scope-single', atPct: 0.64 },
     ],
   },
   {
     id: 6,
+    scene: 'build-deck',
     audio: 'step-06.mp3',
     caption:
-      'Mix materials freely! Paint All, only Top, only Under-deck, or pick Single and click any bar. Heavy concrete piers underneath + lighter timber or steel on top avoids sagging from self-weight.',
+      'Step 3 picks Roadway Deck: Timber (light), Concrete (mid-game value), or Steel (heavy semis & cranes). Step 4 tunes Support Points along the span to spread heavy axle loads.',
     actions: [
-      { type: 'hover', target: 'scope-seg', atPct: 0.06 },
-      { type: 'hover', target: 'scope-under', atPct: 0.24 },
-      { type: 'hover', target: 'scope-top', atPct: 0.38 },
-      { type: 'hover', target: 'scope-single', atPct: 0.52 },
-    ],
-    afterAudioActions: [
-      { type: 'click', target: 'tile-template' },
-      { type: 'click', target: 'tpl-pier' },
+      { type: 'hover', target: 'tile-deck', atPct: 0.05 },
+      { type: 'hover', target: 'deck-timber', atPct: 0.16 },
+      { type: 'hover', target: 'deck-concrete', atPct: 0.30 },
+      { type: 'hover', target: 'deck-steel', atPct: 0.46 },
+      { type: 'click', target: 'tile-supports', atPct: 0.62 },
+      { type: 'hover', target: 'supports-slider', atPct: 0.78 },
     ],
   },
   {
     id: 7,
+    scene: 'build-ready-test',
     audio: 'step-07.mp3',
     caption:
-      'Step 3 picks your Roadway Deck — Timber for light cars, Concrete for mid-game value, Steel for 26–34 t semis & cranes. Step 4 tunes Support Points spacing along the span.',
+      'Our economical pier bridge is under budget — hit Drive Test! The dock collapses automatically while vehicles cross with fading engine audio, overhead weight signage, and live FEA stress.',
     actions: [
-      { type: 'click', target: 'tile-deck', atPct: 0.05 },
-      { type: 'click', target: 'deck-timber', atPct: 0.22 },
-      { type: 'hover', target: 'deck-concrete', atPct: 0.38 },
-      { type: 'hover', target: 'deck-steel', atPct: 0.52 },
-      { type: 'click', target: 'tile-supports', atPct: 0.66 },
-      { type: 'hover', target: 'supports-slider', atPct: 0.8 },
+      { type: 'click', target: 'drive-test', atPct: 0.08 },
+      { type: 'hover', target: 'econ-banner', atPct: 0.55 },
     ],
-  },
-  {
-    id: 8,
-    audio: 'step-08.mp3',
-    caption:
-      'Ready? Hit Drive Test! The left dock collapses automatically while vehicles roll across with spatial engine sound, clear weight badges, and live FEA stress.',
-    actions: [{ type: 'hover', target: 'drive-test', atPct: 0.08 }],
-    afterAudioActions: [{ type: 'click', target: 'drive-test' }],
     waitForBonus: true,
   },
   {
+    id: 8,
+    scene: 'bonus-intro',
+    audio: 'step-08.mp3',
+    caption:
+      'Contract passed — base profit banked safe! Now the Bonus Round brain teaser starts: earn extra cash by clearing and dimming as many vehicles as possible across Solo, 2×, 3×, and larger tiers.',
+    actions: [
+      { type: 'hover', target: 'bonus-dock', atPct: 0.06 },
+      { type: 'hover', target: 'bonus-kpi-safe', atPct: 0.26 },
+      { type: 'hover', target: 'bonus-kpi-pot', atPct: 0.48 },
+      { type: 'hover', target: 'bonus-vehicle-row', atPct: 0.70 },
+    ],
+  },
+  {
     id: 9,
+    scene: 'bonus-convoy',
     audio: 'step-09.mp3',
     caption:
-      'Contract passed — base profit is banked safely! Now the Bonus Round brain teaser starts: earn extra credits by clearing and dimming as many vehicles as possible across Solo, 2×, 3×, and larger tiers.',
+      'In Solo, crossing a heavier vehicle dims all lighter ones too. Switch to 2× convoy to unlock every vehicle fresh! Slower trucks start ahead so faster cars overtake right at midspan.',
     actions: [
-      { type: 'hover', target: 'bonus-dock', atPct: 0.05 },
-      { type: 'hover', target: 'bonus-kpi-safe', atPct: 0.28 },
-      { type: 'hover', target: 'bonus-vehicle-row', atPct: 0.62 },
+      { type: 'hover', target: 'tier-1', atPct: 0.06 },
+      { type: 'click', target: 'tier-2', atPct: 0.26 },
+      { type: 'hover', target: 'staging-load', atPct: 0.46 },
+      { type: 'click', target: 'bonus-veh-pickup', atPct: 0.60 },
+      { type: 'click', target: 'bonus-veh-car', atPct: 0.72 },
+      { type: 'click', target: 'send-convoy', atPct: 0.84 },
     ],
   },
   {
     id: 10,
+    scene: 'bonus-risk',
     audio: 'step-10.mp3',
     caption:
-      'In Solo (1×), each vehicle crosses once — and crossing also dims all lighter Solo vehicles automatically. Switch to 2×, 3×, or larger tiers above to unlock every vehicle fresh!',
+      'Overload the bridge and a collapse forfeits your bonus pot plus a 50% repair bill. Knowing when to hit Cash Out is half the puzzle — reinvest in the Shop to unlock Steel, Cables, and iconic spans!',
     actions: [
-      { type: 'hover', target: 'tier-1', atPct: 0.08 },
-      { type: 'hover', target: 'bonus-vehicle-row', atPct: 0.34 },
-      { type: 'hover', target: 'tier-2', atPct: 0.64 },
-      { type: 'hover', target: 'tier-3', atPct: 0.8 },
-    ],
-  },
-  {
-    id: 11,
-    audio: 'step-11.mp3',
-    caption:
-      'Bigger convoys earn bigger multipliers! Compare Max Passed vs Convoy Load — slower trucks start ahead so faster cars overtake at midspan for collective pressure. Let’s send a 2-vehicle convoy!',
-    actions: [
-      { type: 'click', target: 'tier-2', atPct: 0.06 },
-      { type: 'hover', target: 'staging-load', atPct: 0.28 },
-      { type: 'click', target: 'bonus-veh-pickup', atPct: 0.56 },
-      { type: 'click', target: 'bonus-veh-car', atPct: 0.76 },
-    ],
-    afterAudioActions: [{ type: 'click', target: 'send-convoy' }],
-  },
-  {
-    id: 12,
-    audio: 'step-12.mp3',
-    caption:
-      'Push too far and a collapse forfeits your unbanked bonus pot plus a 50% maintenance bill. Knowing when to Cash Out is half the mastery — reinvest in the Shop and build something brilliant!',
-    actions: [
-      { type: 'hover', target: 'collapse-risk', atPct: 0.1 },
-      { type: 'hover', target: 'bonus-kpi-pot', atPct: 0.38 },
-      { type: 'hover', target: 'cash-out', atPct: 0.68 },
+      { type: 'hover', target: 'collapse-risk', atPct: 0.10 },
+      { type: 'hover', target: 'cash-out', atPct: 0.46 },
+      { type: 'hover', target: 'bankroll-card', atPct: 0.76 },
     ],
   },
 ];
@@ -218,6 +215,7 @@ interface DemoTourProps {
   active: boolean;
   outcome: BridgeOutcome;
   bonusPhaseActive: boolean;
+  onEnterScene: (scene: DemoScene) => void;
   onStop: () => void;
   onAudioDuck: (ducked: boolean) => void;
 }
@@ -252,6 +250,7 @@ function pickFallbackFemaleVoice(): SpeechSynthesisVoice | null {
 export function DemoTour({
   active,
   bonusPhaseActive,
+  onEnterScene,
   onStop,
   onAudioDuck,
 }: DemoTourProps) {
@@ -263,6 +262,8 @@ export function DemoTour({
 
   const bonusRef = useRef(bonusPhaseActive);
   bonusRef.current = bonusPhaseActive;
+  const onEnterSceneRef = useRef(onEnterScene);
+  onEnterSceneRef.current = onEnterScene;
   const onStopRef = useRef(onStop);
   onStopRef.current = onStop;
   const onDuckRef = useRef(onAudioDuck);
@@ -338,6 +339,10 @@ export function DemoTour({
     const myRunId = ++runIdRef.current;
     clearRuntime();
     setProgress(0);
+    setHighlight(null);
+
+    // Deterministically switch the app to the exact matching screen for this chapter
+    onEnterSceneRef.current(step.scene);
 
     // Prefetch next step's MP3 cleanly in the background
     const nextStep = DEMO_STEPS[stepIdx + 1];
@@ -353,6 +358,11 @@ export function DemoTour({
 
     const moveToTarget = (targetKey: string, doClick: boolean): void => {
       if (runIdRef.current !== myRunId) return;
+      if (targetKey === 'fea-canvas') {
+        setHighlight(null);
+        setCursorPos({ x: window.innerWidth * 0.5, y: window.innerHeight * 0.52 });
+        return;
+      }
       const el = document.querySelector<HTMLElement>(`[data-demo="${targetKey}"]`);
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -496,6 +506,10 @@ export function DemoTour({
     };
 
     const startWebAudio = async (): Promise<void> => {
+      // Allow one clean layout/paint cycle after onEnterScene before moving cursor & starting audio
+      await waitMs(120);
+      if (runIdRef.current !== myRunId) return;
+
       const ctx = getDemoAudioCtx();
       if (ctx && ctx.state === 'suspended') {
         try {

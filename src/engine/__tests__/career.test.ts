@@ -522,4 +522,72 @@ describe('Engineering Career Economy & Progression', () => {
       }
     }
   });
+
+  it('places riverbed pier pads at exact symmetric fractions (1/2, 1/3 & 2/3, 1/4–1/2–3/4) across procedural seeds', () => {
+    const seeds = [0, 1, 42, 101, 202, 9999];
+    for (const id of ['creek', 'river', 'freight', 'strait']) {
+      for (const seed of seeds) {
+        const res = resolveProceduralContract(id, seed);
+        const piers = res.levelOverride.anchors!.filter((a) => a.kind === 'riverbed');
+        expect(piers.length).toBe(1);
+        expect(piers[0].x).toBe(0);
+      }
+    }
+
+    for (const id of ['emergency', 'quarry']) {
+      for (const seed of seeds) {
+        const res = resolveProceduralContract(id, seed);
+        const span = res.levelOverride.span!;
+        const piers = res.levelOverride.anchors!
+          .filter((a) => a.kind === 'riverbed')
+          .sort((a, b) => a.x - b.x);
+        expect(piers.length).toBe(2);
+        const expected = Math.round((span / 6) * 100) / 100;
+        expect(Math.abs(piers[0].x + expected)).toBeLessThan(1e-6);
+        expect(Math.abs(piers[1].x - expected)).toBeLessThan(1e-6);
+        expect(Math.abs(piers[0].x + piers[1].x)).toBeLessThan(1e-6);
+      }
+    }
+
+    for (const seed of seeds) {
+      const res = resolveProceduralContract('sandbox', seed);
+      const span = res.levelOverride.span!;
+      const piers = res.levelOverride.anchors!
+        .filter((a) => a.kind === 'riverbed')
+        .sort((a, b) => a.x - b.x);
+      expect(piers.length).toBe(3);
+      const q = Math.round((span / 4) * 100) / 100;
+      expect(Math.abs(piers[0].x + q)).toBeLessThan(1e-6);
+      expect(piers[1].x).toBe(0);
+      expect(Math.abs(piers[2].x - q)).toBeLessThan(1e-6);
+    }
+
+    // Verify pier template stays mirror-symmetrical on 2-pad (quarry) and 3-pad (sandbox) spans
+    for (const levelId of ['quarry', 'sandbox']) {
+      const w = new BridgeWorld(levelId, 'high');
+      for (let sc = 2; sc <= 10; sc++) {
+        w.setStationCount(sc);
+        w.applyTemplate('pier', false);
+        const lookup = w.buildJointLookup();
+        const segKey = (ax: number, ay: number, bx: number, by: number): string => {
+          const r = (v: number) => Math.round(v * 1000) / 1000;
+          const p1 = `${r(ax)},${r(ay)}`;
+          const p2 = `${r(bx)},${r(by)}`;
+          return p1 <= p2 ? `${p1}|${p2}` : `${p2}|${p1}`;
+        };
+        const segs = new Set(
+          w.members.map((m) => {
+            const a = lookup.get(m.jointA)!;
+            const b = lookup.get(m.jointB)!;
+            return segKey(a.x, a.y, b.x, b.y);
+          })
+        );
+        for (const m of w.members) {
+          const a = lookup.get(m.jointA)!;
+          const b = lookup.get(m.jointB)!;
+          expect(segs.has(segKey(-a.x, a.y, -b.x, b.y))).toBe(true);
+        }
+      }
+    }
+  });
 });

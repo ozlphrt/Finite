@@ -753,8 +753,10 @@ export function resolveProceduralContract(
   const canyonDepth = Math.round(Math.max(4.6, Math.min(9.5, baseLevel.canyonDepth + depthDelta)) * 10) / 10;
   const waterY = Math.round(Math.min(-3.2, -canyonDepth + 1.4) * 10) / 10;
 
-  // Rebuild cliff anchors to fit new halfSpan & shift riverbed pier pads slightly
+  // Rebuild cliff anchors to fit new halfSpan & place riverbed pier pads at exact symmetric fractions (1/2, 1/3 & 2/3, 1/4–1/2–3/4…)
   const origPiers = baseLevel.anchors.filter((a) => a.kind === 'riverbed');
+  const pierCount = origPiers.length;
+  let pierIdx = 0;
   const anchors = baseLevel.anchors.map((a) => {
     if (a.kind === 'cliff') {
       const sign = a.x < 0 ? -1 : 1;
@@ -764,15 +766,9 @@ export function resolveProceduralContract(
       const newY = a.y < -0.5 ? Math.round(-canyonDepth * ratio * 10) / 10 : a.y;
       return { ...a, x: newX, y: newY };
     }
-    // Riverbed pier pad
-    let newX = a.x;
-    if (origPiers.length === 1) {
-      const offset = (rng() < 0.5 ? -1 : 1) * (1.0 + rng() * 1.5);
-      newX = Math.round(offset * 2) / 2;
-    } else {
-      const jitter = (rng() * 2 - 1) * 1.25;
-      newX = Math.max(-halfSpan + 4.5, Math.min(halfSpan - 4.5, Math.round((a.x + jitter) * 2) / 2));
-    }
+    const u = (pierIdx + 1) / (pierCount + 1) - 0.5;
+    pierIdx++;
+    const newX = Math.abs(u) < 1e-9 ? 0 : Math.round(u * span * 100) / 100;
     return { ...a, x: newX, y: Math.round((-canyonDepth + 0.9) * 10) / 10 };
   });
 

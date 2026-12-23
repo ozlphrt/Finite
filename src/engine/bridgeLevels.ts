@@ -86,8 +86,8 @@ export const BRIDGE_LEVELS: BridgeLevel[] = [
       { x: -16, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: -13.5, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: -11, y: -2.8, kind: 'cliff' },
-      { x: -5.5, y: -4.8, kind: 'riverbed', label: 'Pier Pad' },
-      { x: 5.5, y: -4.8, kind: 'riverbed', label: 'Pier Pad' },
+      { x: -3.67, y: -4.8, kind: 'riverbed', label: 'Pier Pad' },
+      { x: 3.67, y: -4.8, kind: 'riverbed', label: 'Pier Pad' },
       { x: 11, y: -2.8, kind: 'cliff' },
       { x: 13.5, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: 16, y: 0, kind: 'cliff', label: 'Bank Anchor' },
@@ -226,8 +226,8 @@ export const BRIDGE_LEVELS: BridgeLevel[] = [
       { x: -17, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: -14.5, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: -12, y: -3.0, kind: 'cliff' },
-      { x: -6, y: -5.4, kind: 'riverbed', label: 'Pier Pad' },
-      { x: 6, y: -5.4, kind: 'riverbed', label: 'Pier Pad' },
+      { x: -4, y: -5.4, kind: 'riverbed', label: 'Pier Pad' },
+      { x: 4, y: -5.4, kind: 'riverbed', label: 'Pier Pad' },
       { x: 12, y: -3.0, kind: 'cliff' },
       { x: 14.5, y: 0, kind: 'cliff', label: 'Bank Anchor' },
       { x: 17, y: 0, kind: 'cliff', label: 'Bank Anchor' },
@@ -417,8 +417,11 @@ export function buildTemplateMembers(
   };
 
   if (templateId === 'pier') {
-    const centerAnchor = findNearestAnchor(0, -level.canyonDepth, true);
-    if (centerAnchor && Math.abs(centerAnchor.x) < level.span * 0.25) {
+    const riverPads = anchorJoints
+      .filter((a) => a.y < -0.5 && Math.abs(a.x) < level.span * 0.45)
+      .sort((a, b) => a.x - b.x);
+    if (riverPads.length === 1) {
+      const centerAnchor = riverPads[0];
       addSymmetricCenterPier(centerAnchor);
       // Symmetric flanking knee braces reaching 1 and 2 stations out on each side
       if (n % 2 === 0) {
@@ -438,6 +441,31 @@ export function buildTemplateMembers(
             addMember(centerAnchor, getDeckStationJoint(botStations[rightMid + offset]), 'steel');
           }
         }
+      }
+    } else if (riverPads.length >= 2) {
+      const pairCount = Math.floor(riverPads.length / 2);
+      for (let i = 0; i < pairCount; i++) {
+        const leftPad = riverPads[i];
+        const rightPad = riverPads[riverPads.length - 1 - i];
+        let bestIdx = 1;
+        let bestD = Infinity;
+        for (let s = 1; s < Math.max(2, Math.floor(n / 2) + 1); s++) {
+          const d = Math.abs(botStations[s].x - leftPad.x);
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = s;
+          }
+        }
+        const mirrorIdx = n - bestIdx;
+        addMember(leftPad, getDeckStationJoint(botStations[bestIdx]), 'pier');
+        addMember(rightPad, getDeckStationJoint(botStations[mirrorIdx]), 'pier');
+        if (bestIdx - 1 >= 1 && mirrorIdx + 1 <= n - 1) {
+          addMember(leftPad, getDeckStationJoint(botStations[bestIdx - 1]), 'steel');
+          addMember(rightPad, getDeckStationJoint(botStations[mirrorIdx + 1]), 'steel');
+        }
+      }
+      if (riverPads.length % 2 === 1) {
+        addSymmetricCenterPier(riverPads[pairCount]);
       }
     } else {
       const leftA = findNearestAnchor(-level.span * 0.5, -3.0, true);

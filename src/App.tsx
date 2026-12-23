@@ -29,7 +29,7 @@ import type {
 } from './engine/bridgeTypes';
 import { BridgeWorld } from './engine/bridgeWorld';
 import { VehicleAudioEngine } from './audio/vehicleAudio';
-import { DemoTour, unlockDemoAudio } from './components/DemoTour';
+import { DemoTour, unlockDemoAudio, type DemoScene } from './components/DemoTour';
 import {
   BONUS_CONVOY_TIERS,
   BONUS_TOLL_SCALE,
@@ -145,6 +145,9 @@ export default function App() {
   }
   const [muted, setMuted] = useState<boolean>(false);
   const [demoActive, setDemoActive] = useState<boolean>(false);
+  const [demoShowcaseView, setDemoShowcaseView] = useState<boolean>(false);
+  const demoShowcaseRef = useRef<boolean>(false);
+  demoShowcaseRef.current = demoShowcaseView;
   const [welcomeOpen, setWelcomeOpen] = useState<boolean>(true);
   const welcomeOpenRef = useRef<boolean>(true);
   welcomeOpenRef.current = welcomeOpen;
@@ -237,7 +240,7 @@ export default function App() {
     showGhost: true,
     showReactions: false,
     paused,
-    panelOpen: !welcomeOpen,
+    panelOpen: !(welcomeOpen || demoShowcaseView),
     zoom,
   });
   optsRef.current = {
@@ -249,7 +252,7 @@ export default function App() {
     showGhost: true,
     showReactions: false,
     paused,
-    panelOpen: !welcomeOpen,
+    panelOpen: !(welcomeOpen || demoShowcaseView),
     zoom,
   };
 
@@ -361,7 +364,7 @@ export default function App() {
       const interpAlpha =
         !opts.paused && world.mode === 'test' ? Math.max(0, Math.min(1, accum / FIXED_DT)) : 1;
 
-      if (welcomeOpenRef.current && world.mode === 'test') {
+      if ((welcomeOpenRef.current || demoShowcaseRef.current) && world.mode === 'test') {
         welcomeSpawnTimer += rawDt;
         const active = world.vehicles.filter((v) => !v.passed && !v.crashed);
         const minX = active.reduce((m, v) => Math.min(m, v.x - v.spec.length * 0.5), Infinity);
@@ -431,7 +434,7 @@ export default function App() {
 
   // Outcome transitions: settle Career contracts/bonuses or trigger Sandbox collapse modal
   useEffect(() => {
-    if (welcomeOpenRef.current) return;
+    if (welcomeOpenRef.current || demoShowcaseRef.current) return;
     const prev = prevOutcomeRef.current;
     prevOutcomeRef.current = telemetry.outcome;
 
@@ -697,43 +700,140 @@ export default function App() {
     unlockDemoAudio();
     audioRef.current?.unlock();
     audioRef.current?.setDucking(true);
+    setGameMode('career');
     setWelcomeOpen(false);
     setShopOpen(false);
-    setBonusPhaseActive(false);
-    setSettlementModal(null);
-    setBonusUsage(createEmptyBonusUsage());
-    setBonusTier(1);
-    setStagedBonusVehicles([]);
-    setActivePanelTab(null);
-    setGameMode('career');
-    clearCollapseGuide();
-    audioRef.current?.stopAll();
-    const baseContract = getContractById('creek');
-    const world = worldRef.current!;
-    world.breakable = true;
-    world.loadBareContract(
-      baseContract.id,
-      'timber',
-      baseContract.convoy,
-      baseContract.defaultStations
-    );
-    setCareer((prev) => ({
-      ...prev,
-      activeContractId: baseContract.id,
-    }));
-    setDeckMaterialId('timber');
-    setActiveTool('timber');
-    setStationCount(world.stationCount);
-    setPaused(false);
-    setZoom(1.0);
-    setBriefingOpen(true);
-    setTelemetry(world.getTelemetry(telemetry.fps));
     setDemoActive(true);
   };
+
+  const handleDemoScene = useCallback((scene: DemoScene) => {
+    const world = worldRef.current!;
+    const baseContract = getContractById('creek');
+
+    const ensureCreekBuild = (tpl?: TemplateId) => {
+      world.breakable = true;
+      world.loadBareContract(
+        baseContract.id,
+        'timber',
+        baseContract.convoy,
+        baseContract.defaultStations
+      );
+      if (tpl && tpl !== 'none') {
+        world.applyTemplate(tpl, false);
+        if (tpl !== 'pier' && !isMemberMaterialUnlocked(careerRef.current, 'steel')) {
+          world.replaceMemberMaterial('steel', 'timber');
+        }
+      }
+      setDeckMaterialId('timber');
+      setActiveTool('timber');
+      setStationCount(world.stationCount);
+      setPaused(false);
+      setZoom(1.0);
+    };
+
+    if (scene === 'showcase') {
+      setWelcomeOpen(false);
+      setDemoShowcaseView(true);
+      setBriefingOpen(false);
+      setShopOpen(false);
+      setBonusPhaseActive(false);
+      setSettlementModal(null);
+      setCollapseModalOpen(false);
+      setSpotlightLab(false);
+      if (world.level.id !== 'strait' || world.mode !== 'test') {
+        world.loadWelcomeShowcase();
+      }
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    setWelcomeOpen(false);
+    setDemoShowcaseView(false);
+    setShopOpen(false);
+    setSettlementModal(null);
+    setCollapseModalOpen(false);
+    setSpotlightLab(false);
+
+    if (scene === 'briefing') {
+      audioRef.current?.stopAll();
+      setBonusPhaseActive(false);
+      setBonusUsage(createEmptyBonusUsage());
+      setBonusTier(1);
+      setStagedBonusVehicles([]);
+      ensureCreekBuild();
+      setBriefingOpen(true);
+      setActivePanelTab(null);
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    setBriefingOpen(false);
+
+    if (scene === 'build-template') {
+      audioRef.current?.stopAll();
+      setBonusPhaseActive(false);
+      if (world.level.id !== 'creek' || world.mode !== 'build') {
+        ensureCreekBuild();
+      }
+      setActivePanelTab('template');
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    if (scene === 'build-material' || scene === 'build-scope') {
+      audioRef.current?.stopAll();
+      setBonusPhaseActive(false);
+      if (world.level.id !== 'creek' || world.mode !== 'build' || world.activeTemplate !== 'warren') {
+        ensureCreekBuild('warren');
+      }
+      setMaterialScope('all');
+      setActivePanelTab('buildMat');
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    if (scene === 'build-deck') {
+      audioRef.current?.stopAll();
+      setBonusPhaseActive(false);
+      if (world.level.id !== 'creek' || world.mode !== 'build' || world.activeTemplate !== 'pier') {
+        ensureCreekBuild('pier');
+      }
+      setActivePanelTab('deckMat');
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    if (scene === 'build-ready-test') {
+      audioRef.current?.stopAll();
+      setBonusPhaseActive(false);
+      ensureCreekBuild('pier');
+      setActivePanelTab(null);
+      setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+      return;
+    }
+
+    // Bonus scenes ('bonus-intro' | 'bonus-convoy' | 'bonus-risk')
+    if (!bonusPhaseRef.current) {
+      ensureCreekBuild('pier');
+      world.mode = 'test';
+      world.outcome = 'passed';
+      const initialUsage = createInitialBonusUsageForContract(baseContract);
+      setContractBaseNetProfit(getContractPayout(baseContract) - world.getBuildCost());
+      setBonusUsage(initialUsage);
+      setBonusTier(1);
+      setStagedBonusVehicles([]);
+      setBonusPhaseActive(true);
+    }
+    setTelemetry(world.getTelemetry(telemetryRef.current.fps));
+  }, []);
 
   const handleStopDemo = useCallback(() => {
     setDemoActive(false);
     audioRef.current?.setDucking(false);
+    if (demoShowcaseRef.current) {
+      setDemoShowcaseView(false);
+      loadCareerContract(careerRef.current.activeContractId, true);
+    }
   }, []);
 
   const handleDemoAudioDuck = useCallback((ducked: boolean) => {
@@ -1075,6 +1175,7 @@ export default function App() {
       <canvas ref={bgCanvasRef} className="fea-canvas-bg" aria-hidden="true" />
       <canvas
         ref={canvasRef}
+        data-demo="fea-canvas"
         className={`fea-canvas ${isBuild ? (activeTool === 'erase' ? 'mode-supports' : 'mode-drop') : 'mode-test'}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -1151,7 +1252,7 @@ export default function App() {
       )}
 
       {/* Left Dock: Mode Switch + Bankroll + Collapsible Step-by-Step Build Panel */}
-      {!welcomeOpen && (
+      {!welcomeOpen && !demoShowcaseView && (
       <div className={`hud-top-left ${spotlightLab ? 'spotlight-host' : ''}`}>
         <div className="mode-switch glass" role="tablist" aria-label="Game mode">
           <button
@@ -1575,7 +1676,7 @@ export default function App() {
       )}
 
       {/* Prominent Large Cost / Contract Payout Scoreboard + Persistent Fleet Strip */}
-      {!welcomeOpen && (gameMode === 'career' ? (
+      {!welcomeOpen && !demoShowcaseView && (gameMode === 'career' ? (
         !bonusPhaseActive && (
         <div
           className={`economy-banner career-banner glass ${!isBuild ? 'mode-test' : ''}`}
@@ -1710,7 +1811,7 @@ export default function App() {
       </div>
 
       {/* Unmistakable BONUS ROUND Screen (Career Mode after passing required fleet) */}
-      {!welcomeOpen && gameMode === 'career' && bonusPhaseActive && !settlementModal && (
+      {!welcomeOpen && !demoShowcaseView && gameMode === 'career' && bonusPhaseActive && !settlementModal && (
         <div className="bonus-dock glass" data-demo="bonus-dock" role="region" aria-label="Bonus round extra credits">
           <div className="bonus-title-banner">
             <div className="bonus-title-left">
@@ -1953,7 +2054,7 @@ export default function App() {
       {shopToast && <div className="career-toast glass">{shopToast}</div>}
 
       {/* Pre-Build Contract Briefing Modal — Unified Frosted Glassmorphism */}
-      {!welcomeOpen && gameMode === 'career' && briefingOpen && !shopOpen && (
+      {!welcomeOpen && !demoShowcaseView && gameMode === 'career' && briefingOpen && !shopOpen && (
         <>
           <div className="modal-scrim" onClick={() => setBriefingOpen(false)} aria-hidden="true" />
           <div
@@ -2550,6 +2651,7 @@ export default function App() {
         active={demoActive}
         outcome={telemetry.outcome}
         bonusPhaseActive={bonusPhaseActive}
+        onEnterScene={handleDemoScene}
         onStop={handleStopDemo}
         onAudioDuck={handleDemoAudioDuck}
       />
