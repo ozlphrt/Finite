@@ -134,7 +134,6 @@ export class BridgeWorld {
   bonusTollsEarned = 0;
   passedSoloBonusKinds: VehicleKind[] = [];
   maxPassedConvoyLoadKg = 0;
-  private mainTestPeakLoadKg = 0;
   private nextLaunchGroupId = 1;
   private pendingBonusLaunches = new Map<number, { remaining: number; loadKg: number }>();
   tollPopups: BridgeTollPopup[] = [];
@@ -205,7 +204,6 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
-    this.mainTestPeakLoadKg = 0;
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.customConvoy = null;
@@ -1345,7 +1343,6 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
-    this.mainTestPeakLoadKg = 0;
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.nextSecondaryBreakAt = 0;
@@ -1368,7 +1365,6 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
-    this.mainTestPeakLoadKg = 0;
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.nextSecondaryBreakAt = 0;
@@ -1841,24 +1837,6 @@ export class BridgeWorld {
       }
     }
     const bridgeCollapsed = this.outcome === 'failed' || hasCollapsedDeck;
-
-    // Track peak simultaneous load during the main contract test
-    if (this.outcome === 'running') {
-      let onBridgeMassKg = 0;
-      for (const u of this.vehicles) {
-        if (
-          !u.crashed &&
-          !u.passed &&
-          u.x + u.spec.length * 0.45 >= -halfSpan &&
-          u.x - u.spec.length * 0.45 <= halfSpan
-        ) {
-          onBridgeMassKg += u.spec.mass;
-        }
-      }
-      if (onBridgeMassKg > (this.mainTestPeakLoadKg || 0)) {
-        this.mainTestPeakLoadKg = onBridgeMassKg;
-      }
-    }
 
     // Track peak simultaneous-load bonus multiplier for manually dispatched bonus vehicles
     if (!this.autoComboWaves) {
@@ -2632,7 +2610,6 @@ export class BridgeWorld {
           const maxSingleContractKg = convoyVehicles.reduce((m, v) => Math.max(m, v.spec.mass), 0);
           this.maxPassedConvoyLoadKg = Math.max(
             this.maxPassedConvoyLoadKg || 0,
-            this.mainTestPeakLoadKg || 0,
             maxSingleContractKg
           );
         }

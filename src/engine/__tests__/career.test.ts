@@ -365,9 +365,7 @@ describe('Engineering Career Economy & Progression', () => {
       world.step(1 / 60, 2);
     }
     expect(world.outcome).toBe('passed');
-    expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBeGreaterThanOrEqual(
-      VEHICLE_SPECS.ambulance.mass
-    );
+    expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBe(VEHICLE_SPECS.ambulance.mass);
     const baselineMax = world.getTelemetry(60).maxPassedConvoyLoadKg;
 
     const convoy = world.spawnBonusConvoy(['car', 'pickup', 'ambulance'], 2.0);
