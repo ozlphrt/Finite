@@ -33,11 +33,16 @@ const VEHICLE_SAMPLES: Record<VehicleKind, SampleConfig> = {
   ambulance: {
     key: 'bus-diesel',
     baseRate: 1.12,
-    gain: 0.16,
-    secondary: { key: 'ambulance-siren', baseRate: 1.0, gain: 0.08 },
+    gain: 0.18,
+    secondary: { key: 'ambulance-siren', baseRate: 1.0, gain: 0.018 },
   },
   bus: { key: 'bus-diesel', baseRate: 0.96, gain: 0.28 },
-  'fire-truck': { key: 'firetruck', baseRate: 1.0, gain: 0.22 },
+  'fire-truck': {
+    key: 'heavy-diesel',
+    baseRate: 1.06,
+    gain: 0.24,
+    secondary: { key: 'firetruck', baseRate: 1.0, gain: 0.024 },
+  },
   'dump-truck': { key: 'loader-diesel', baseRate: 0.94, gain: 0.28 },
   mixer: { key: 'loader-diesel', baseRate: 0.86, gain: 0.28 },
   semi: { key: 'heavy-diesel', baseRate: 0.96, gain: 0.30 },
@@ -206,9 +211,14 @@ export class VehicleAudioEngine {
         secSrc.buffer = secBuf;
         secSrc.loop = true;
         secSrc.playbackRate.value = cfg.secondary.baseRate;
+        const secFilter = ctx.createBiquadFilter();
+        secFilter.type = 'lowpass';
+        secFilter.frequency.value = 2100;
+        secFilter.Q.value = 0.6;
         const secGain = ctx.createGain();
         secGain.gain.value = cfg.secondary.gain;
-        secSrc.connect(secGain);
+        secSrc.connect(secFilter);
+        secFilter.connect(secGain);
         secGain.connect(panner);
         secSrc.start(now, Math.random() * Math.max(0.1, secBuf.duration * 0.5));
         voice.secondarySrc = secSrc;
