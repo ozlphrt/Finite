@@ -1,0 +1,2558 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BrokenBridgeIcon,
+  CashStackIcon,
+  DeckSwatchIcon,
+  getVehicleWeightTier,
+  InlineIcon,
+  MaterialSwatchIcon,
+  ShopPictogram,
+  StationsMiniIcon,
+  SupportsPreviewSvg,
+  TemplateMiniIcon,
+  TrophyBannerIcon,
+  VehiclePictogram,
+} from './components/BridgePictograms';
+import {
+  DECK_MATERIAL_LIST,
+  MEMBER_MATERIAL_LIST,
+  SUPPORT_POINT_COST,
+  VEHICLE_LIST,
+  VEHICLE_SPECS,
+} from './engine/bridgeMaterials';
+import type {
+  BridgeTelemetry,
+  BridgeTool,
+  DeckMaterialId,
+  TemplateId,
+  VehicleKind,
+} from './engine/bridgeTypes';
+import { BridgeWorld } from './engine/bridgeWorld';
+import { VehicleAudioEngine } from './audio/vehicleAudio';
+import { DemoTour, unlockDemoAudio } from './components/DemoTour';
+import {
+  BONUS_CONVOY_TIERS,
+  BONUS_TOLL_SCALE,
+  calcBonusConvoyReward,
+  calcBonusMaintenanceBill,
+  calcMainCollapseFee,
+  CAREER_SHOP_ITEMS,
+  createEmptyBonusUsage,
+  createInitialBonusUsageForContract,
+  EMERGENCY_LOAN_AMOUNT,
+  EMERGENCY_LOAN_THRESHOLD,
+  getAvailableCountForTier,
+  getBonusVehicleToll,
+  getContractById,
+  getContractPayout,
+  CAREER_CONTRACTS,
+  getConvoySizeMultiplier,
+  getDeckMaterialShopId,
+  getMemberMaterialShopId,
+  getNextContract,
+  getShopItem,
+  getTemplateShopId,
+  isBonusTierPlayable,
+  isDeckMaterialUnlocked,
+  isMemberMaterialUnlocked,
+  isTemplateUnlocked,
+  isVehicleUsedInTier,
+  loadCareerState,
+  markLighterSoloVehiclesCleared,
+  purchaseShopItem,
+  recordBonusConvoyUsage,
+  resetCareerState,
+  resolveProceduralContract,
+  saveCareerState,
+  settleBonusCashOut,
+  settleBonusCollapse,
+  settleMainContractCollapse,
+  settleMainContractPass,
+  STARTING_CASH,
+  summarizeFleet,
+  takeEmergencyLoan,
+  type BonusUsageByTier,
+  type CareerShopItemId,
+  type CareerState,
+  type GameMode,
+} from './engine/career';
+import type { VizMode } from './engine/types';
+import {
+  computeBridgeViewport,
+  getStaticDpr,
+  getTargetDpr,
+  renderBridgeWorld,
+  renderStaticBackgroundIfNeeded,
+  type ViewportTransform,
+} from './renderer/bridgeRenderer';
+
+const CAREER_TEMPLATE_OPTIONS: { id: TemplateId; label: string; short: string }[] = [
+  { id: 'pier', label: 'Pier & Brace', short: 'Pier' },
+  { id: 'warren', label: 'Warren Truss', short: 'Warren' },
+  { id: 'pratt', label: 'Pratt Truss', short: 'Pratt' },
+  { id: 'howe', label: 'Under-Deck Truss', short: 'Howe' },
+  { id: 'arch', label: 'Under-Deck Arch', short: 'Arch' },
+  { id: 'tied-arch', label: 'Bowstring Arch', short: 'Bowstring' },
+  { id: 'cable-stayed', label: 'Cable-Stayed', short: 'Cable' },
+  { id: 'suspension', label: 'Suspension', short: 'Susp.' },
+];
+
+type SettlementModalState =
+  | null
+  | { kind: 'main-collapse'; buildCost: number; cleanupFee: number }
+  | {
+      kind: 'bonus-collapse';
+      buildCost: number;
+      baseNetProfit: number;
+      forfeitedBonus: number;
+      maintenanceBill: number;
+    }
+  | {
+      kind: 'cash-out';
+      contractId: string;
+      baseNetProfit: number;
+      bonusEarned: number;
+      totalProfit: number;
+    };
+
+function formatCash(amount: number): string {
+  const abs = Math.abs(Math.round(amount)).toLocaleString();
+  return amount < 0 ? `-$${abs}` : `$${abs}`;
+}
+
+function formatLoadTons(kg: number): string {
+  if (kg <= 0) return '0 t';
+  const t = Math.round(kg / 100) / 10;
+  return `${t % 1 === 0 ? t.toFixed(0) : t.toFixed(1)} t`;
+}
+
+function formatSignedCash(amount: number): string {
+  const abs = Math.abs(Math.round(amount)).toLocaleString();
+  return amount >= 0 ? `+$${abs}` : `-$${abs}`;
+}
+
+const MEMBER_STRENGTH: Record<string, number> = { timber: 2, pier: 3, steel: 4, cable: 4 };
+const DECK_STRENGTH: Record<string, number> = { timber: 1, concrete: 2, steel: 3 };
+
+export default function App() {
+  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const worldRef = useRef<BridgeWorld | null>(null);
+  const vpRef = useRef<ViewportTransform | null>(null);
+  const audioRef = useRef<VehicleAudioEngine | null>(null);
+  if (!audioRef.current) {
+    audioRef.current = new VehicleAudioEngine();
+  }
+  const [muted, setMuted] = useState<boolean>(false);
+  const [demoActive, setDemoActive] = useState<boolean>(false);
+  const [welcomeOpen, setWelcomeOpen] = useState<boolean>(true);
+  const welcomeOpenRef = useRef<boolean>(true);
+  welcomeOpenRef.current = welcomeOpen;
+
+  const [gameMode, setGameMode] = useState<GameMode>('career');
+  const [career, setCareer] = useState<CareerState>(() => loadCareerState());
+  const [briefingOpen, setBriefingOpen] = useState<boolean>(false);
+  const [shopOpen, setShopOpen] = useState<boolean>(false);
+  const [shopToast, setShopToast] = useState<string | null>(null);
+  const [bonusPhaseActive, setBonusPhaseActive] = useState<boolean>(false);
+  const [bonusUsage, setBonusUsage] = useState<BonusUsageByTier>(() => createEmptyBonusUsage());
+  const [bonusTier, setBonusTier] = useState<number>(1);
+  const [stagedBonusVehicles, setStagedBonusVehicles] = useState<VehicleKind[]>([]);
+  const [contractBaseNetProfit, setContractBaseNetProfit] = useState<number>(0);
+  const [settlementModal, setSettlementModal] = useState<SettlementModalState>(null);
+  const [confirmResetCareer, setConfirmResetCareer] = useState<boolean>(false);
+
+  if (!worldRef.current) {
+    // Monumental, solid, live hybrid mega-bridge for the Welcome screen
+    const w = new BridgeWorld('strait', 'high');
+    w.loadWelcomeShowcase();
+    worldRef.current = w;
+  } else if (Object.getPrototypeOf(worldRef.current) !== BridgeWorld.prototype) {
+    Object.setPrototypeOf(worldRef.current, BridgeWorld.prototype);
+  }
+
+  const vizMode: VizMode = 'vonMises';
+  const [activeTool, setActiveTool] = useState<BridgeTool>('timber');
+  type MaterialApplyScope = 'all' | 'top' | 'under' | 'single';
+  const [materialScope, setMaterialScope] = useState<MaterialApplyScope>('all');
+  const [deckMaterialId, setDeckMaterialId] = useState<DeckMaterialId>(
+    () => worldRef.current!.deckMaterialId
+  );
+  const [stationCount, setStationCount] = useState<number>(() => worldRef.current!.stationCount);
+  const [paused, setPaused] = useState<boolean>(false);
+  const [zoom, setZoom] = useState<number>(1.0);
+  const [collapseModalOpen, setCollapseModalOpen] = useState<boolean>(false);
+  const [spotlightLab, setSpotlightLab] = useState<boolean>(false);
+  type PanelSectionKey = 'template' | 'buildMat' | 'deckMat' | 'stations';
+  const [activePanelTab, setActivePanelTab] = useState<PanelSectionKey | null>('template');
+  const togglePanelTab = (key: PanelSectionKey) =>
+    setActivePanelTab((prev) => (prev === key ? null : key));
+  const prevOutcomeRef = useRef<BridgeTelemetry['outcome']>('idle');
+  const spotlightTimerRef = useRef<number | null>(null);
+
+  const [telemetry, setTelemetry] = useState<BridgeTelemetry>(() =>
+    worldRef.current!.getTelemetry(60)
+  );
+
+  const careerRef = useRef(career);
+  careerRef.current = career;
+  const gameModeRef = useRef(gameMode);
+  gameModeRef.current = gameMode;
+  const bonusPhaseRef = useRef(bonusPhaseActive);
+  bonusPhaseRef.current = bonusPhaseActive;
+  const baseProfitRef = useRef(contractBaseNetProfit);
+  baseProfitRef.current = contractBaseNetProfit;
+  const telemetryRef = useRef(telemetry);
+  telemetryRef.current = telemetry;
+  const shopToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    saveCareerState(career);
+  }, [career]);
+
+  // When a Solo (1x) bonus vehicle crosses, also clear all lighter vehicles for Solo (1x) only
+  const passedSoloKey = telemetry.passedSoloBonusKinds.join(',');
+  useEffect(() => {
+    if (!bonusPhaseActive || !passedSoloKey) return;
+    const kinds = passedSoloKey.split(',') as VehicleKind[];
+    setBonusUsage((prev) => {
+      let next = prev;
+      for (const kind of kinds) {
+        next = markLighterSoloVehiclesCleared(next, kind);
+      }
+      if (next !== prev && bonusTier === 1 && !isBonusTierPlayable(next, 1)) {
+        const nextPlayable = BONUS_CONVOY_TIERS.find((t) => t > 1 && isBonusTierPlayable(next, t));
+        if (nextPlayable) setBonusTier(nextPlayable);
+      }
+      return next;
+    });
+  }, [bonusPhaseActive, passedSoloKey, bonusTier]);
+
+  const optsRef = useRef({
+    vizMode,
+    colorScaleMode: 'yield' as const,
+    activeTool,
+    showMesh: true,
+    showStressTicks: false,
+    showGhost: true,
+    showReactions: false,
+    paused,
+    panelOpen: !welcomeOpen,
+    zoom,
+  });
+  optsRef.current = {
+    vizMode,
+    colorScaleMode: 'yield' as const,
+    activeTool,
+    showMesh: true,
+    showStressTicks: false,
+    showGhost: true,
+    showReactions: false,
+    paused,
+    panelOpen: !welcomeOpen,
+    zoom,
+  };
+
+  const pointerWorldRef = useRef<{ x: number; y: number } | null>(null);
+  const pointerOverRef = useRef<boolean>(false);
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const bgCanvas = bgCanvasRef.current;
+    const canvas = canvasRef.current;
+    if (!bgCanvas || !canvas) return;
+    const bgCtx = bgCanvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: true });
+    if (!bgCtx || !ctx) return;
+
+    const FIXED_DT = 1 / 60;
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accum = 0;
+    let fpsAccum = 0;
+    let fpsFrames = 0;
+    let currentFps = 60;
+    let simEma = 0;
+    let drawEma = 0;
+    let telemetryTimer = 0;
+    let viewW = 1;
+    let viewH = 1;
+    let staticKey = '';
+    const SHOWCASE_FLEET: VehicleKind[] = [
+      'bus',
+      'pickup',
+      'semi',
+      'car',
+      'fire-truck',
+      'dump-truck',
+      'ambulance',
+      'mixer',
+      'crane',
+    ];
+    let welcomeSpawnTimer = 0;
+    let showcaseIdx = 0;
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      const w = Math.max(1, Math.round(parent ? parent.clientWidth : window.innerWidth));
+      const h = Math.max(1, Math.round(parent ? parent.clientHeight : window.innerHeight));
+      viewW = w;
+      viewH = h;
+
+      const sDpr = getStaticDpr();
+      if (bgCanvas.width !== Math.round(w * sDpr) || bgCanvas.height !== Math.round(h * sDpr)) {
+        bgCanvas.width = Math.round(w * sDpr);
+        bgCanvas.height = Math.round(h * sDpr);
+        staticKey = '';
+      }
+      bgCtx.setTransform(sDpr, 0, 0, sDpr, 0, 0);
+
+      const dpr = getTargetDpr(w, h);
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const world = worldRef.current!;
+      const opts = optsRef.current;
+      vpRef.current = computeBridgeViewport(
+        w,
+        h,
+        world.level.span,
+        world.level.canyonDepth,
+        opts.panelOpen,
+        opts.zoom
+      );
+      world.visibleLeftWorldX = vpRef.current.screenToWorldX(0);
+      world.visibleRightWorldX = vpRef.current.screenToWorldX(w);
+    };
+
+    resize();
+    window.addEventListener('resize', resize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && canvas.parentElement) {
+      ro = new ResizeObserver(resize);
+      ro.observe(canvas.parentElement);
+    }
+
+    const tick = (now: number) => {
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const world = worldRef.current!;
+      const opts = optsRef.current;
+
+      let simMs = 0;
+      if (!opts.paused && world.mode === 'test') {
+        accum = Math.min(accum + Math.min(rawDt, 0.05), FIXED_DT * 2.5);
+        const maxSteps = rawDt > 0.032 ? 1 : 2;
+        const s0 = performance.now();
+        let steps = 0;
+        while (accum >= FIXED_DT && steps < maxSteps) {
+          world.step(FIXED_DT, 1);
+          accum -= FIXED_DT;
+          steps++;
+        }
+        simMs = performance.now() - s0;
+      } else {
+        accum = 0;
+      }
+      const interpAlpha =
+        !opts.paused && world.mode === 'test' ? Math.max(0, Math.min(1, accum / FIXED_DT)) : 1;
+
+      if (welcomeOpenRef.current && world.mode === 'test') {
+        welcomeSpawnTimer += rawDt;
+        const active = world.vehicles.filter((v) => !v.passed && !v.crashed);
+        const minX = active.reduce((m, v) => Math.min(m, v.x - v.spec.length * 0.5), Infinity);
+        if (welcomeSpawnTimer >= 4.2 && active.length < 3 && minX > -12) {
+          world.spawnShowcaseVehicle(SHOWCASE_FLEET[showcaseIdx++ % SHOWCASE_FLEET.length]);
+          welcomeSpawnTimer = 0;
+        }
+      }
+
+      const renderOpts = {
+        vizMode: opts.vizMode,
+        colorScaleMode: opts.colorScaleMode,
+        activeTool: opts.activeTool,
+        showMesh: opts.showMesh,
+        showStressTicks: opts.showStressTicks,
+        showGhost: opts.showGhost,
+        showReactions: opts.showReactions,
+        pointerWorld: pointerWorldRef.current,
+        pointerOverCanvas: pointerOverRef.current,
+        dragStart: dragStartRef.current,
+        timeSec: now * 0.001,
+        panelOpen: opts.panelOpen,
+        zoom: opts.zoom,
+        interpAlpha,
+      };
+
+      const d0 = performance.now();
+      staticKey = renderStaticBackgroundIfNeeded(bgCtx, viewW, viewH, world, renderOpts, staticKey);
+      vpRef.current = renderBridgeWorld(ctx, viewW, viewH, world, {
+        ...renderOpts,
+        skipBackground: true,
+      });
+      const drawMs = performance.now() - d0;
+      simEma = simEma === 0 ? simMs : simEma + (simMs - simEma) * 0.15;
+      drawEma = drawEma === 0 ? drawMs : drawEma + (drawMs - drawEma) * 0.15;
+
+      fpsAccum += rawDt;
+      fpsFrames++;
+      if (fpsAccum >= 0.25) {
+        currentFps = Math.round(fpsFrames / fpsAccum);
+        fpsAccum = 0;
+        fpsFrames = 0;
+      }
+
+      world.visibleLeftWorldX = vpRef.current.screenToWorldX(0);
+      world.visibleRightWorldX = vpRef.current.screenToWorldX(viewW);
+
+      audioRef.current?.update(world, opts.paused);
+
+      telemetryTimer += rawDt;
+      if (telemetryTimer >= 0.22) {
+        telemetryTimer = 0;
+        setTelemetry(world.getTelemetry(currentFps));
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      if (ro) ro.disconnect();
+      audioRef.current?.dispose();
+    };
+  }, []);
+
+  // Outcome transitions: settle Career contracts/bonuses or trigger Sandbox collapse modal
+  useEffect(() => {
+    if (welcomeOpenRef.current) return;
+    const prev = prevOutcomeRef.current;
+    prevOutcomeRef.current = telemetry.outcome;
+
+    if (gameModeRef.current === 'career') {
+      if (telemetry.outcome === 'passed' && prev === 'running' && !bonusPhaseRef.current) {
+        const currentCareer = careerRef.current;
+        const contractId = worldRef.current!.level.id;
+        const res = settleMainContractPass(currentCareer, contractId, telemetryRef.current.cost);
+        setCareer(res.state);
+        setContractBaseNetProfit(res.netProfit);
+        const contract = getContractById(contractId);
+        const initialUsage = createInitialBonusUsageForContract(contract);
+        setBonusUsage(initialUsage);
+        const startTier = BONUS_CONVOY_TIERS.find((t) => isBonusTierPlayable(initialUsage, t)) ?? 2;
+        setBonusTier(startTier);
+        setStagedBonusVehicles([]);
+        setBonusPhaseActive(true);
+        setCollapseModalOpen(false);
+        setSpotlightLab(false);
+        return;
+      }
+
+      if (telemetry.outcome === 'failed' && prev !== 'failed') {
+        const wasBonus = bonusPhaseRef.current || prev === 'passed';
+        const costAtCollapse = telemetryRef.current.cost;
+        const forfeited = worldRef.current!.bonusTollsEarned;
+        const baseProfit = baseProfitRef.current;
+
+        const timer = window.setTimeout(() => {
+          if (wasBonus) {
+            const res = settleBonusCollapse(careerRef.current, costAtCollapse, forfeited);
+            setCareer(res.state);
+            setBonusPhaseActive(false);
+            setSettlementModal({
+              kind: 'bonus-collapse',
+              buildCost: costAtCollapse,
+              baseNetProfit: baseProfit,
+              forfeitedBonus: res.forfeitedBonus,
+              maintenanceBill: res.maintenanceBill,
+            });
+          } else {
+            const res = settleMainContractCollapse(careerRef.current, costAtCollapse);
+            setCareer(res.state);
+            setActivePanelTab('buildMat');
+            setSpotlightLab(true);
+            setSettlementModal({
+              kind: 'main-collapse',
+              buildCost: costAtCollapse,
+              cleanupFee: res.cleanupFee,
+            });
+          }
+        }, wasBonus ? 1050 : 950);
+        return () => window.clearTimeout(timer);
+      }
+      return;
+    }
+
+    // Sandbox flow
+    if (telemetry.outcome === 'failed' && prev !== 'failed') {
+      const timer = window.setTimeout(() => {
+        setCollapseModalOpen(true);
+        setActivePanelTab('buildMat');
+        setSpotlightLab(true);
+      }, 1100);
+      return () => window.clearTimeout(timer);
+    }
+    if (telemetry.outcome !== 'failed') {
+      setCollapseModalOpen(false);
+    }
+  }, [telemetry.outcome]);
+
+  useEffect(() => {
+    return () => {
+      if (spotlightTimerRef.current !== null) window.clearTimeout(spotlightTimerRef.current);
+      if (shopToastTimerRef.current !== null) window.clearTimeout(shopToastTimerRef.current);
+    };
+  }, []);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      const world = worldRef.current!;
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        setCollapseModalOpen(false);
+        setSpotlightLab(false);
+        setBriefingOpen(false);
+        setShopOpen(false);
+        setSettlementModal(null);
+      } else if (k === ' ') {
+        if (briefingOpen || shopOpen || settlementModal) return;
+        e.preventDefault();
+        if (world.mode === 'build') {
+          world.breakable = true;
+          world.startTest(true);
+        } else if (!bonusPhaseRef.current) {
+          world.stopTest();
+        }
+        setTelemetry(world.getTelemetry(telemetry.fps));
+      } else if ((e.ctrlKey || e.metaKey) && k === 'z') {
+        e.preventDefault();
+        world.undo();
+        setTelemetry(world.getTelemetry(telemetry.fps));
+      } else if (k === 'p') {
+        setPaused((p) => !p);
+      } else if (k === '1' || k === '2' || k === '3' || k === '4') {
+        const map: Record<string, BridgeTool> = { '1': 'steel', '2': 'timber', '3': 'cable', '4': 'pier' };
+        const chosen = map[k];
+        if (gameModeRef.current === 'career' && chosen !== 'erase' && !isMemberMaterialUnlocked(careerRef.current, chosen)) {
+          setShopOpen(true);
+        } else {
+          setActiveTool(chosen);
+        }
+      } else if (k === '5' || k === 'x') setActiveTool('erase');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [telemetry.fps, briefingOpen, shopOpen, settlementModal]);
+
+  const clientToWorld = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const canvas = canvasRef.current;
+    const vp = vpRef.current;
+    if (!canvas || !vp) return null;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: vp.screenToWorldX(clientX - rect.left),
+      y: vp.screenToWorldY(clientY - rect.top),
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const world = worldRef.current!;
+    if (world.mode !== 'build') return;
+    const w = clientToWorld(e.clientX, e.clientY);
+    if (!w) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointerWorldRef.current = w;
+    pointerOverRef.current = true;
+
+    if (activeTool === 'erase') {
+      world.removeMemberNear(w.x, w.y, 0.5);
+      setTelemetry(world.getTelemetry(telemetry.fps));
+      return;
+    }
+
+    dragStartRef.current = { x: w.x, y: w.y };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const w = clientToWorld(e.clientX, e.clientY);
+    if (!w) return;
+    pointerWorldRef.current = w;
+    pointerOverRef.current = true;
+    const world = worldRef.current!;
+    if (world.mode === 'build' && activeTool === 'erase' && e.buttons === 1) {
+      if (world.removeMemberNear(w.x, w.y, 0.45)) {
+        setTelemetry(world.getTelemetry(telemetry.fps));
+      }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    const world = worldRef.current!;
+    if (world.mode === 'build' && dragStartRef.current && activeTool !== 'erase') {
+      const start = dragStartRef.current;
+      const end = clientToWorld(e.clientX, e.clientY);
+      if (end) {
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 0.35) {
+          const res = world.paintMemberNear(end.x, end.y, activeTool, 0.55);
+          if (res.painted) {
+            setTelemetry(world.getTelemetry(telemetry.fps));
+          } else if (res.reason) {
+            showShopHint(res.reason);
+          }
+        } else {
+          world.addMember(start.x, start.y, end.x, end.y, activeTool);
+          setTelemetry(world.getTelemetry(telemetry.fps));
+        }
+      }
+    }
+    dragStartRef.current = null;
+  };
+
+  const clearCollapseGuide = () => {
+    setCollapseModalOpen(false);
+    setSettlementModal(null);
+    setBonusPhaseActive(false);
+    setBonusUsage(createEmptyBonusUsage());
+    setBonusTier(1);
+    setStagedBonusVehicles([]);
+    setSpotlightLab(false);
+    if (spotlightTimerRef.current !== null) {
+      window.clearTimeout(spotlightTimerRef.current);
+      spotlightTimerRef.current = null;
+    }
+  };
+
+  const showShopHint = (msg: string) => {
+    setShopToast(msg);
+    if (shopToastTimerRef.current !== null) window.clearTimeout(shopToastTimerRef.current);
+    shopToastTimerRef.current = window.setTimeout(() => {
+      setShopToast(null);
+      shopToastTimerRef.current = null;
+    }, 2200);
+  };
+
+  const loadCareerContract = (
+    contractId: string,
+    openBriefing = true,
+    seedOverride?: number
+  ) => {
+    clearCollapseGuide();
+    audioRef.current?.stopAll();
+    const useSeed = seedOverride ?? careerRef.current.careerSeed;
+    const resolved = resolveProceduralContract(contractId, useSeed);
+    const { contract, levelOverride } = resolved;
+    const world = worldRef.current!;
+    world.breakable = true;
+    world.loadBareContract(
+      contract.id,
+      isDeckMaterialUnlocked(careerRef.current, contract.recommendedDeck)
+        ? contract.recommendedDeck
+        : 'timber',
+      contract.convoy,
+      contract.defaultStations,
+      levelOverride
+    );
+    setCareer((prev) => ({
+      ...prev,
+      activeContractId: contract.id,
+      careerSeed: useSeed,
+    }));
+    setDeckMaterialId(world.deckMaterialId);
+    setActiveTool(isMemberMaterialUnlocked(careerRef.current, 'steel') ? 'steel' : 'timber');
+    setStationCount(world.stationCount);
+    setPaused(false);
+    setZoom(1.0);
+    setBriefingOpen(openBriefing);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleRerollSite = () => {
+    const nextSeed = (careerRef.current.careerSeed + 1013904223) >>> 0;
+    loadCareerContract(worldRef.current!.level.id, true, nextSeed);
+    showShopHint('🎲 Generated new procedural site & fleet');
+  };
+
+  const handleToggleMute = () => {
+    audioRef.current?.unlock();
+    setMuted((prev) => {
+      const next = !prev;
+      audioRef.current?.setMuted(next);
+      return next;
+    });
+  };
+
+  const handleStartDemo = () => {
+    unlockDemoAudio();
+    audioRef.current?.unlock();
+    audioRef.current?.setDucking(true);
+    setWelcomeOpen(false);
+    setShopOpen(false);
+    setBonusPhaseActive(false);
+    setSettlementModal(null);
+    setBonusUsage(createEmptyBonusUsage());
+    setBonusTier(1);
+    setStagedBonusVehicles([]);
+    setActivePanelTab(null);
+    setGameMode('career');
+    clearCollapseGuide();
+    audioRef.current?.stopAll();
+    const baseContract = getContractById('creek');
+    const world = worldRef.current!;
+    world.breakable = true;
+    world.loadBareContract(
+      baseContract.id,
+      'timber',
+      baseContract.convoy,
+      baseContract.defaultStations
+    );
+    setCareer((prev) => ({
+      ...prev,
+      activeContractId: baseContract.id,
+    }));
+    setDeckMaterialId('timber');
+    setActiveTool('timber');
+    setStationCount(world.stationCount);
+    setPaused(false);
+    setZoom(1.0);
+    setBriefingOpen(true);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+    setDemoActive(true);
+  };
+
+  const handleStopDemo = useCallback(() => {
+    setDemoActive(false);
+    audioRef.current?.setDucking(false);
+  }, []);
+
+  const handleDemoAudioDuck = useCallback((ducked: boolean) => {
+    audioRef.current?.setDucking(ducked);
+  }, []);
+
+  const handleWelcomeContinue = () => {
+    audioRef.current?.unlock();
+    setWelcomeOpen(false);
+    setGameMode('career');
+    loadCareerContract(careerRef.current.activeContractId, true);
+  };
+
+  const handleWelcomeNewGame = () => {
+    audioRef.current?.unlock();
+    const fresh = resetCareerState();
+    setCareer(fresh);
+    setWelcomeOpen(false);
+    setGameMode('career');
+    loadCareerContract(fresh.activeContractId, true, fresh.careerSeed);
+  };
+
+  const handleWelcomeDemo = () => {
+    setWelcomeOpen(false);
+    handleStartDemo();
+  };
+
+  const handleSwitchGameMode = (nextMode: GameMode) => {
+    if (nextMode === gameMode) return;
+    clearCollapseGuide();
+    setShopOpen(false);
+    setGameMode(nextMode);
+    if (nextMode === 'career') {
+      loadCareerContract(careerRef.current.activeContractId, true);
+    } else {
+      setBriefingOpen(false);
+      const world = worldRef.current!;
+      world.loadLevel(world.level.id);
+      setDeckMaterialId(world.deckMaterialId);
+      setActiveTool(world.level.defaultMemberMaterial ?? 'steel');
+      setStationCount(world.stationCount);
+      setPaused(false);
+      setZoom(1.0);
+      setTelemetry(world.getTelemetry(telemetry.fps));
+    }
+  };
+
+  const handleDismissCollapseModal = () => {
+    clearCollapseGuide();
+  };
+
+  const handleReinforceFromModal = () => {
+    handleStopTest();
+    setCollapseModalOpen(false);
+    setSettlementModal(null);
+    setBonusPhaseActive(false);
+    setActivePanelTab('buildMat');
+    setSpotlightLab(true);
+    if (spotlightTimerRef.current !== null) window.clearTimeout(spotlightTimerRef.current);
+    spotlightTimerRef.current = window.setTimeout(() => {
+      setSpotlightLab(false);
+      spotlightTimerRef.current = null;
+    }, 3500);
+  };
+
+  const handleSupportPoints = (points: number) => {
+    if (collapseModalOpen) setCollapseModalOpen(false);
+    const world = worldRef.current!;
+    world.setStationCount(points - 1);
+    setStationCount(world.stationCount);
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleToolSelect = (tool: BridgeTool) => {
+    if (gameMode === 'career' && tool !== 'erase' && !isMemberMaterialUnlocked(career, tool)) {
+      const shopId = getMemberMaterialShopId(tool);
+      const item = shopId ? getShopItem(shopId) : undefined;
+      showShopHint(item ? `Unlock ${item.name} in Shop ($${item.price.toLocaleString()})` : 'Locked');
+      setShopOpen(true);
+      return;
+    }
+    if (collapseModalOpen) setCollapseModalOpen(false);
+    setActiveTool(tool);
+    if (tool !== 'erase' && materialScope !== 'single') {
+      const world = worldRef.current!;
+      if (world.applyMemberMaterialToScope(tool, materialScope)) {
+        setTelemetry(world.getTelemetry(telemetry.fps));
+      }
+    }
+  };
+
+  const handleTemplate = (tpl: TemplateId) => {
+    if (gameMode === 'career' && tpl !== 'none' && !isTemplateUnlocked(career, tpl)) {
+      const shopId = getTemplateShopId(tpl);
+      const item = shopId ? getShopItem(shopId) : undefined;
+      showShopHint(item ? `Unlock ${item.name} in Shop ($${item.price.toLocaleString()})` : 'Locked');
+      setShopOpen(true);
+      return;
+    }
+    const world = worldRef.current!;
+    if (tpl === 'none') {
+      world.clearUserStructure();
+    } else {
+      world.applyTemplate(tpl);
+      // In Career mode, downgrade steel bars to timber if Steel isn't unlocked yet
+      if (gameMode === 'career' && tpl !== 'pier' && !isMemberMaterialUnlocked(career, 'steel')) {
+        if (world.replaceMemberMaterial('steel', 'timber')) {
+          setActiveTool('timber');
+        }
+      }
+    }
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleStartTest = () => {
+    const world = worldRef.current!;
+    if (gameMode === 'career' && world.getBuildCost() > careerRef.current.cash) {
+      showShopHint(
+        `Need $${world.getBuildCost().toLocaleString()} cash to build (you have ${formatCash(careerRef.current.cash)})`
+      );
+      return;
+    }
+    audioRef.current?.unlock();
+    clearCollapseGuide();
+    setBriefingOpen(false);
+    setShopOpen(false);
+    world.breakable = true;
+    world.startTest(true);
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleReplayTest = () => {
+    const world = worldRef.current!;
+    if (gameMode === 'career' && world.getBuildCost() > careerRef.current.cash) {
+      showShopHint(
+        `Need $${world.getBuildCost().toLocaleString()} cash to build (you have ${formatCash(careerRef.current.cash)})`
+      );
+      return;
+    }
+    audioRef.current?.unlock();
+    clearCollapseGuide();
+    setBriefingOpen(false);
+    setShopOpen(false);
+    world.breakable = true;
+    world.startTest(true);
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleStopTest = () => {
+    audioRef.current?.stopAll();
+    const world = worldRef.current!;
+    world.stopTest();
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleDeckMaterial = (id: DeckMaterialId) => {
+    if (gameMode === 'career' && !isDeckMaterialUnlocked(career, id)) {
+      const shopId = getDeckMaterialShopId(id);
+      const item = shopId ? getShopItem(shopId) : undefined;
+      showShopHint(item ? `Unlock ${item.name} in Shop ($${item.price.toLocaleString()})` : 'Locked');
+      setShopOpen(true);
+      return;
+    }
+    if (collapseModalOpen) setCollapseModalOpen(false);
+    const world = worldRef.current!;
+    world.setDeckMaterial(id);
+    setDeckMaterialId(id);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleSelectBonusTier = (tier: number) => {
+    setBonusTier(tier);
+    setStagedBonusVehicles([]);
+  };
+
+  const handleBonusVehicleClick = (kind: VehicleKind) => {
+    const world = worldRef.current!;
+    if (!bonusPhaseActive || world.outcome === 'failed') return;
+    if (isVehicleUsedInTier(bonusUsage, bonusTier, kind)) return;
+
+    if (bonusTier === 1) {
+      audioRef.current?.unlock();
+      world.spawnBonusConvoy([kind], BONUS_TOLL_SCALE);
+      const nextUsage = recordBonusConvoyUsage(bonusUsage, 1, [kind]);
+      setBonusUsage(nextUsage);
+      if (!isBonusTierPlayable(nextUsage, 1)) {
+        const nextPlayable = BONUS_CONVOY_TIERS.find((t) => t > 1 && isBonusTierPlayable(nextUsage, t));
+        if (nextPlayable) setBonusTier(nextPlayable);
+      }
+      setPaused(false);
+      setTelemetry(world.getTelemetry(telemetry.fps));
+      return;
+    }
+
+    setStagedBonusVehicles((prev) => {
+      if (prev.includes(kind)) {
+        return prev.filter((k) => k !== kind);
+      }
+      if (prev.length >= bonusTier) {
+        return prev;
+      }
+      return [...prev, kind].sort(
+        (a, b) => VEHICLE_SPECS[a].speed - VEHICLE_SPECS[b].speed
+      );
+    });
+  };
+
+  const handleLaunchStagedConvoy = () => {
+    const world = worldRef.current!;
+    if (!bonusPhaseActive || world.outcome === 'failed') return;
+    if (stagedBonusVehicles.length !== bonusTier) return;
+
+    audioRef.current?.unlock();
+    const mult = getConvoySizeMultiplier(bonusTier);
+    world.spawnBonusConvoy(stagedBonusVehicles, BONUS_TOLL_SCALE * mult, `${mult}×`);
+    const nextUsage = recordBonusConvoyUsage(bonusUsage, bonusTier, stagedBonusVehicles);
+    setBonusUsage(nextUsage);
+    setStagedBonusVehicles([]);
+    if (!isBonusTierPlayable(nextUsage, bonusTier)) {
+      const nextPlayable = BONUS_CONVOY_TIERS.find((t) => isBonusTierPlayable(nextUsage, t));
+      if (nextPlayable) setBonusTier(nextPlayable);
+    }
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleCashOutBonus = () => {
+    const world = worldRef.current!;
+    const bonusEarned = world.bonusTollsEarned;
+    const contractId = world.level.id;
+    const res = settleBonusCashOut(careerRef.current, contractId, contractBaseNetProfit, bonusEarned);
+    setCareer(res.state);
+    setBonusPhaseActive(false);
+    setBonusUsage(createEmptyBonusUsage());
+    setBonusTier(1);
+    setStagedBonusVehicles([]);
+    world.stopTest();
+    setSettlementModal({
+      kind: 'cash-out',
+      contractId,
+      baseNetProfit: contractBaseNetProfit,
+      bonusEarned,
+      totalProfit: res.totalProfit,
+    });
+    setTelemetry(world.getTelemetry(telemetry.fps));
+  };
+
+  const handleBuyShopItem = (itemId: CareerShopItemId) => {
+    const res = purchaseShopItem(careerRef.current, itemId);
+    if (res.ok) {
+      setCareer(res.state);
+      const item = getShopItem(itemId);
+      showShopHint(item ? `✓ Unlocked ${item.name}` : '✓ Unlocked');
+    } else if (res.reason) {
+      showShopHint(res.reason);
+    }
+  };
+
+  const handleTakeEmergencyLoan = () => {
+    setCareer((prev) => takeEmergencyLoan(prev));
+    showShopHint(`+$${EMERGENCY_LOAN_AMOUNT.toLocaleString()} emergency loan added`);
+  };
+
+  const handleResetCareer = () => {
+    const fresh = resetCareerState();
+    setCareer(fresh);
+    setConfirmResetCareer(false);
+    setShopOpen(false);
+    loadCareerContract(fresh.activeContractId, true);
+  };
+
+  const isBuild = telemetry.mode === 'build';
+  const overBudget = Number.isFinite(telemetry.budget) && telemetry.cost > telemetry.budget;
+  const cannotAffordBuild = !demoActive && gameMode === 'career' && telemetry.cost > career.cash;
+
+  const hasSavedProgress =
+    career.completedContractIds.length > 0 ||
+    career.unlockedIds.length > 0 ||
+    career.cash !== STARTING_CASH ||
+    career.activeContractId !== 'creek';
+
+  const activeContract = demoActive
+    ? getContractById('creek')
+    : resolveProceduralContract(worldRef.current!.level.id, career.careerSeed).contract;
+  const contractPayout = getContractPayout(activeContract);
+  const projectedProfit = contractPayout - telemetry.cost;
+  const fleetSummary = summarizeFleet(activeContract.convoy);
+  const bonusTierMult = getConvoySizeMultiplier(bonusTier);
+  const stagedReward = calcBonusConvoyReward(stagedBonusVehicles, bonusTier);
+  const stagedLoadKg = stagedBonusVehicles.reduce(
+    (sum, k) => sum + VEHICLE_SPECS[k].mass,
+    0
+  );
+  const activeConvoyLoadKg = telemetry.activeConvoyLoadKg ?? 0;
+  const activeOnBridgeLoadKg = telemetry.activeOnBridgeLoadKg ?? 0;
+  const maxPassedLoadKg = telemetry.maxPassedConvoyLoadKg ?? 0;
+  const maxPassedLoadLabel = formatLoadTons(maxPassedLoadKg);
+  const isShowingDrivingLoad = stagedLoadKg === 0 && activeConvoyLoadKg > 0;
+  const displayLoadKg = isShowingDrivingLoad ? activeConvoyLoadKg : stagedLoadKg;
+  const displayLoadLabel = formatLoadTons(displayLoadKg);
+  const displayDeltaKg = displayLoadKg - maxPassedLoadKg;
+  const getConvoyLoadTier = (kg: number) =>
+    kg === 0
+      ? { color: '#94a3b8', bars: 0 }
+      : kg <= 12000
+      ? { color: '#7dd3fc', bars: 1 }
+      : kg <= 25000
+      ? { color: '#fbbf24', bars: 2 }
+      : kg <= 45000
+      ? { color: '#fb923c', bars: 3 }
+      : { color: '#fb7185', bars: 4 };
+  const displayLoadTier = getConvoyLoadTier(displayLoadKg);
+  const estBonusRisk = calcBonusMaintenanceBill(telemetry.cost);
+  const estCleanupFee = calcMainCollapseFee(telemetry.cost);
+  const nextContract = getNextContract(activeContract.id);
+
+  const rawTpl = worldRef.current!.activeTemplate;
+  const activeTemplateLabel =
+    rawTpl === 'none'
+      ? 'Bare Deck'
+      : rawTpl === 'custom'
+      ? 'Custom'
+      : CAREER_TEMPLATE_OPTIONS.find((t) => t.id === rawTpl)?.short ?? rawTpl;
+  const activeBuildMatLabel =
+    activeTool === 'erase'
+      ? 'Erase'
+      : MEMBER_MATERIAL_LIST.find((m) => m.id === activeTool)?.shortName ?? activeTool;
+  const activeDeckMatLabel =
+    DECK_MATERIAL_LIST.find((m) => m.id === deckMaterialId)?.name.split(' ')[0] ?? deckMaterialId;
+  const costPct = contractPayout > 0 ? Math.min(100, (telemetry.cost / contractPayout) * 100) : 100;
+  const profitPct = projectedProfit > 0 ? Math.max(0, 100 - costPct) : 0;
+
+  return (
+    <div className="app-shell">
+      <canvas ref={bgCanvasRef} className="fea-canvas-bg" aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        className={`fea-canvas ${isBuild ? (activeTool === 'erase' ? 'mode-supports' : 'mode-drop') : 'mode-test'}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
+          pointerOverRef.current = false;
+        }}
+        onWheel={(e) => {
+          const factor = e.deltaY > 0 ? 0.92 : 1.08;
+          setZoom((z) => Math.max(0.55, Math.min(1.8, z * factor)));
+        }}
+      />
+
+      {/* Welcome Page (Upper sky — live minimalist bridge & traffic remain visible below) */}
+      {welcomeOpen && (
+        <div className="welcome-overlay" role="region" aria-label="Welcome to Finite">
+          <div className="welcome-card">
+            <span className="welcome-eyebrow">2D Finite Element Bridge Lab</span>
+            <h1 className="welcome-title">Finite</h1>
+            <p className="welcome-sub">
+              Engineer economical bridges. Master the convoy load puzzle.
+            </p>
+            <div className="welcome-actions">
+              {hasSavedProgress ? (
+                <>
+                  <button
+                    type="button"
+                    className="glass-btn-primary welcome-btn"
+                    onClick={handleWelcomeContinue}
+                  >
+                    Continue
+                    <span className="welcome-btn-meta">
+                      #{getContractById(career.activeContractId).index} · {formatCash(career.cash)}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn welcome-btn"
+                    onClick={handleWelcomeNewGame}
+                  >
+                    Start New Game
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="glass-btn-primary welcome-btn"
+                    onClick={handleWelcomeNewGame}
+                  >
+                    Start New Game
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn welcome-btn"
+                    disabled
+                    title="No saved career progress yet"
+                  >
+                    Continue
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                className="glass-btn welcome-btn"
+                onClick={handleWelcomeDemo}
+              >
+                ▶ Demo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Left Dock: Mode Switch + Bankroll + Collapsible Step-by-Step Build Panel */}
+      {!welcomeOpen && (
+      <div className={`hud-top-left ${spotlightLab ? 'spotlight-host' : ''}`}>
+        <div className="mode-switch glass" role="tablist" aria-label="Game mode">
+          <button
+            type="button"
+            className={`mode-switch-btn ${gameMode === 'career' ? 'active' : ''}`}
+            onClick={() => handleSwitchGameMode('career')}
+          >
+            Career
+          </button>
+          <button
+            type="button"
+            className={`mode-switch-btn ${gameMode === 'sandbox' ? 'active' : ''}`}
+            onClick={() => handleSwitchGameMode('sandbox')}
+          >
+            Sandbox
+          </button>
+          <button
+            type="button"
+            className="demo-launch-btn"
+            onClick={handleStartDemo}
+            title="Watch narrated interactive demo"
+          >
+            ▶ Demo
+          </button>
+          <button
+            type="button"
+            className={`audio-toggle-btn ${muted ? 'muted' : ''}`}
+            onClick={handleToggleMute}
+            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+            title={muted ? 'Unmute SFX' : 'Mute SFX'}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
+
+        {gameMode === 'career' && (
+          <div className="bankroll-card glass" data-demo="bankroll-card" aria-label="Company bankroll">
+            <div className="bankroll-head">
+              <span>Company Cash</span>
+              <span className="progress-pill">
+                ✓ {career.completedContractIds.length}/10
+              </span>
+            </div>
+            <div className="bankroll-row">
+              <CashStackIcon />
+              <div className={`bankroll-value ${career.cash < 0 ? 'bad' : ''}`}>
+                {formatCash(career.cash)}
+              </div>
+              {career.debt > 0 && (
+                <span className="debt-tag">Loan ${career.debt.toLocaleString()}</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 2×2 Pictorial Build Matrix + Active Option Drawer (collapses during Drive Test) */}
+        {(isBuild || spotlightLab) && (
+        <aside
+          className={`controls-panel glass ${spotlightLab ? 'spotlight-active' : ''}`}
+          aria-label="Bridge Engineering Controls"
+        >
+          <div className="build-matrix-grid" role="tablist" aria-label="Bridge build steps">
+            {/* Tile 1: Template */}
+            <button
+              type="button"
+              role="tab"
+              data-demo="tile-template"
+              aria-selected={activePanelTab === 'template'}
+              className={`matrix-tile ${activePanelTab === 'template' ? 'active' : ''}`}
+              onClick={() => togglePanelTab('template')}
+            >
+              <span className="matrix-tile-head">
+                <span className="step-num">1</span>
+                <span className="matrix-tile-title">Template</span>
+              </span>
+              <span className="matrix-tile-cost">
+                ${telemetry.supportsCost.toLocaleString()}
+              </span>
+              <span className="matrix-tile-sub">
+                <TemplateMiniIcon id={rawTpl === 'custom' ? 'warren' : rawTpl} />
+                <span>{activeTemplateLabel}</span>
+              </span>
+            </button>
+
+            {/* Tile 2: Build Material */}
+            <button
+              type="button"
+              role="tab"
+              data-demo="tile-material"
+              aria-selected={activePanelTab === 'buildMat'}
+              className={`matrix-tile spotlight-target ${activePanelTab === 'buildMat' ? 'active' : ''} ${spotlightLab ? 'lit' : ''}`}
+              onClick={() => togglePanelTab('buildMat')}
+            >
+              <span className="matrix-tile-head">
+                <span className={spotlightLab ? 'spotlight-badge' : 'step-num'}>
+                  {spotlightLab ? '1' : '2'}
+                </span>
+                <span className="matrix-tile-title">Material</span>
+              </span>
+              <span className="matrix-tile-cost">
+                {activeTool === 'erase'
+                  ? 'Erase'
+                  : `$${MEMBER_MATERIAL_LIST.find((m) => m.id === activeTool)?.costPerM ?? 0}/m`}
+              </span>
+              <span className="matrix-tile-sub">
+                <MaterialSwatchIcon kind={activeTool} compact />
+                <span>{activeBuildMatLabel}</span>
+              </span>
+            </button>
+
+            {/* Tile 3: Deck Material */}
+            <button
+              type="button"
+              role="tab"
+              data-demo="tile-deck"
+              aria-selected={activePanelTab === 'deckMat'}
+              className={`matrix-tile spotlight-target ${activePanelTab === 'deckMat' ? 'active' : ''} ${spotlightLab ? 'lit' : ''}`}
+              onClick={() => togglePanelTab('deckMat')}
+            >
+              <span className="matrix-tile-head">
+                <span className={spotlightLab ? 'spotlight-badge' : 'step-num'}>
+                  {spotlightLab ? '2' : '3'}
+                </span>
+                <span className="matrix-tile-title">Deck</span>
+              </span>
+              <span className="matrix-tile-cost">
+                ${telemetry.deckCost.toLocaleString()}
+              </span>
+              <span className="matrix-tile-sub">
+                <DeckSwatchIcon kind={deckMaterialId} compact />
+                <span>{activeDeckMatLabel}</span>
+              </span>
+            </button>
+
+            {/* Tile 4: Support Points */}
+            <button
+              type="button"
+              role="tab"
+              data-demo="tile-supports"
+              aria-selected={activePanelTab === 'stations'}
+              className={`matrix-tile spotlight-target ${activePanelTab === 'stations' ? 'active' : ''} ${spotlightLab ? 'lit' : ''}`}
+              onClick={() => togglePanelTab('stations')}
+            >
+              <span className="matrix-tile-head">
+                <span className={spotlightLab ? 'spotlight-badge' : 'step-num'}>
+                  {spotlightLab ? '3' : '4'}
+                </span>
+                <span className="matrix-tile-title">Supports</span>
+              </span>
+              <span className="matrix-tile-cost">
+                ${telemetry.stationsCost.toLocaleString()}
+              </span>
+              <span className="matrix-tile-sub">
+                <StationsMiniIcon count={stationCount + 1} />
+                <span>{stationCount + 1} pts</span>
+              </span>
+            </button>
+          </div>
+
+          {activePanelTab && (
+            <div className="matrix-drawer" role="tabpanel">
+              <div className="matrix-drawer-head">
+                <span>
+                  {activePanelTab === 'template'
+                    ? '1 · Bridge Template'
+                    : activePanelTab === 'buildMat'
+                    ? '2 · Build Material'
+                    : activePanelTab === 'deckMat'
+                    ? '3 · Deck Material'
+                    : '4 · Support Points'}
+                </span>
+                <button
+                  type="button"
+                  className="matrix-drawer-close"
+                  onClick={() => setActivePanelTab(null)}
+                  aria-label="Collapse section"
+                  title="Collapse"
+                >
+                  ×
+                </button>
+              </div>
+
+              {activePanelTab === 'template' && (
+                <>
+                  <div className="btn-grid">
+                    {CAREER_TEMPLATE_OPTIONS.map((tpl) => {
+                      const unlocked = gameMode === 'sandbox' || isTemplateUnlocked(career, tpl.id);
+                      const shopId = getTemplateShopId(tpl.id);
+                      const shopItem = shopId ? getShopItem(shopId) : undefined;
+                      const estCost = unlocked
+                        ? worldRef.current!.estimateTemplateCost(
+                            tpl.id,
+                            gameMode === 'career' && !isMemberMaterialUnlocked(career, 'steel')
+                          )
+                        : 0;
+                      return (
+                        <button
+                          key={tpl.id}
+                          data-demo={`tpl-${tpl.id}`}
+                          className={`chip-btn tpl-chip ${worldRef.current!.activeTemplate === tpl.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
+                          onClick={() => handleTemplate(tpl.id)}
+                          title={unlocked ? `${tpl.label} · ~$${estCost.toLocaleString()}` : `Unlock in Shop ($${shopItem?.price.toLocaleString()})`}
+                        >
+                          <TemplateMiniIcon id={tpl.id} />
+                          <span className="chip-big-cost">
+                            {unlocked
+                              ? `$${estCost.toLocaleString()}`
+                              : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(1)}k`}
+                          </span>
+                          <div className="tpl-chip-label">{tpl.short}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {gameMode === 'career' && (
+                    <button
+                      type="button"
+                      className="shop-inline-btn"
+                      onClick={() => setShopOpen(true)}
+                    >
+                      🛒 Unlock more in Shop →
+                    </button>
+                  )}
+                </>
+              )}
+
+              {activePanelTab === 'buildMat' && (
+                <>
+                  <div className="scope-seg" data-demo="scope-seg" role="group" aria-label="Material apply scope">
+                    {(
+                      [
+                        ['all', 'All'],
+                        ['top', 'Top'],
+                        ['under', 'Under'],
+                        ['single', 'Single'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-demo={`scope-${id}`}
+                        className={`scope-seg-btn ${materialScope === id ? 'active' : ''}`}
+                        onClick={() => setMaterialScope(id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="drawer-tip">Click any bar to paint · drag to draw</div>
+                  <div className="btn-grid">
+                    {MEMBER_MATERIAL_LIST.map((m) => {
+                      const unlocked = gameMode === 'sandbox' || isMemberMaterialUnlocked(career, m.id);
+                      const shopId = getMemberMaterialShopId(m.id);
+                      const shopItem = shopId ? getShopItem(shopId) : undefined;
+                      return (
+                        <button
+                          key={m.id}
+                          data-demo={`mat-${m.id}`}
+                          className={`chip-btn mat-chip ${activeTool === m.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
+                          onClick={() => handleToolSelect(m.id)}
+                        >
+                          <MaterialSwatchIcon kind={m.id} />
+                          <span className="chip-big-cost">
+                            {unlocked
+                              ? `$${m.costPerM}/m`
+                              : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(1)}k`}
+                          </span>
+                          <div className="chip-meter-row">
+                            <span className="chip-name">{m.shortName}</span>
+                            <span className="mini-str-pips" aria-hidden="true">
+                              {[1, 2, 3, 4].map((p) => (
+                                <i key={p} className={p <= (MEMBER_STRENGTH[m.id] ?? 2) ? 'on' : ''} />
+                              ))}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                    <button
+                      className={`chip-btn erase-chip ${activeTool === 'erase' ? 'active danger' : ''}`}
+                      style={{ gridColumn: 'span 2' }}
+                      onClick={() => handleToolSelect('erase')}
+                    >
+                      <MaterialSwatchIcon kind="erase" compact />
+                      <span>Erase Member (X)</span>
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {activePanelTab === 'deckMat' && (
+                <div className="btn-grid cols-3">
+                  {DECK_MATERIAL_LIST.map((m) => {
+                    const unlocked = gameMode === 'sandbox' || isDeckMaterialUnlocked(career, m.id);
+                    const shopId = getDeckMaterialShopId(m.id);
+                    const shopItem = shopId ? getShopItem(shopId) : undefined;
+                    const deckTotal = Math.round(worldRef.current!.level.span * m.costPerM);
+                    return (
+                      <button
+                        key={m.id}
+                        data-demo={`deck-${m.id}`}
+                        className={`chip-btn mat-chip ${deckMaterialId === m.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
+                        onClick={() => handleDeckMaterial(m.id)}
+                      >
+                        <DeckSwatchIcon kind={m.id} compact />
+                        <span className="chip-big-cost sm">
+                          {unlocked
+                            ? `$${deckTotal.toLocaleString()}`
+                            : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(0)}k`}
+                        </span>
+                        <div className="chip-name">{m.name.split(' ')[0]}</div>
+                        <span className="mini-str-pips" aria-hidden="true">
+                          {[1, 2, 3].map((p) => (
+                            <i key={p} className={p <= (DECK_STRENGTH[m.id] ?? 1) ? 'on' : ''} />
+                          ))}
+                        </span>
+                        {unlocked && <div className="chip-sub">${m.costPerM}/m</div>}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {activePanelTab === 'stations' && (
+                <>
+                  <div className="supports-preview-box">
+                    <SupportsPreviewSvg count={stationCount + 1} />
+                  </div>
+                  <div className="stations-cost-hero">
+                    <strong className="stations-big-cost">
+                      ${((stationCount + 1) * SUPPORT_POINT_COST).toLocaleString()}
+                    </strong>
+                    <span>
+                      {stationCount + 1} support points · ${SUPPORT_POINT_COST}/pt
+                    </span>
+                  </div>
+                  <div className="cad-slider-card" data-demo="supports-slider" style={{ marginTop: 0 }}>
+                    <div className="cad-slider-head">
+                      <span className="cad-slider-label">Spacing</span>
+                      <span className="cad-slider-badge">
+                        {stationCount + 1} pts · ${((stationCount + 1) * SUPPORT_POINT_COST).toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="cad-slider-row">
+                      <button
+                        type="button"
+                        className="cad-step-btn"
+                        disabled={stationCount <= 2}
+                        onClick={() => handleSupportPoints(stationCount)}
+                        aria-label="Decrease support points"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="range"
+                        className="cad-range"
+                        min={3}
+                        max={17}
+                        step={1}
+                        value={stationCount + 1}
+                        style={
+                          { '--pct': `${((stationCount - 2) / 14) * 100}%` } as React.CSSProperties
+                        }
+                        onChange={(e) => handleSupportPoints(Number(e.target.value))}
+                        aria-label="Number of bridge support points"
+                      />
+                      <button
+                        type="button"
+                        className="cad-step-btn"
+                        disabled={stationCount >= 16}
+                        onClick={() => handleSupportPoints(stationCount + 2)}
+                        aria-label="Increase support points"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <div className="cad-slider-ticks" aria-hidden="true">
+                      <span>3</span>
+                      <span>6</span>
+                      <span>9</span>
+                      <span>13</span>
+                      <span>17</span>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </aside>
+        )}
+
+        {isBuild && (
+          <div className="left-action-row glass">
+            <button
+              className="glass-btn-primary left-drive-btn"
+              data-demo="drive-test"
+              disabled={cannotAffordBuild}
+              onClick={handleStartTest}
+              title={
+                cannotAffordBuild
+                  ? `Bridge costs $${telemetry.cost.toLocaleString()} — exceeds your ${formatCash(career.cash)} cash`
+                  : 'Run vehicle load test'
+              }
+            >
+              {cannotAffordBuild
+                ? `Over Cash (${formatCash(career.cash - telemetry.cost)})`
+                : '▶ Drive Test'}
+            </button>
+            {gameMode === 'career' && (
+              <button
+                className="glass-btn left-briefing-btn"
+                onClick={() => setBriefingOpen(true)}
+                title="View contract briefing & required vehicles"
+              >
+                📋 Briefing
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      )}
+
+      {/* Prominent Large Cost / Contract Payout Scoreboard + Persistent Fleet Strip */}
+      {!welcomeOpen && (gameMode === 'career' ? (
+        !bonusPhaseActive && (
+        <div
+          className={`economy-banner career-banner glass ${!isBuild ? 'mode-test' : ''}`}
+          data-demo="econ-banner"
+          aria-label="Contract objective and economics"
+        >
+          <div className="fleet-strip">
+            <span className="spacing-pill" data-kind={activeContract.spacingKind}>
+              {activeContract.spacingLabel}
+            </span>
+            {fleetSummary.map((item) => {
+              const spec = VEHICLE_SPECS[item.kind];
+              return (
+                <span key={item.kind} className="fleet-chip" title={`${spec.name} · ${spec.tonnageLabel}`}>
+                  {item.count > 1 ? <b>{item.count}×</b> : null}
+                  <VehiclePictogram kind={item.kind} maxWidth={38} maxHeight={15} />
+                  <small>{spec.tonnageLabel}</small>
+                </span>
+              );
+            })}
+          </div>
+          <div className="econ-sep" />
+          <div className="econ-col">
+            <span className="econ-label"><InlineIcon kind="cost" /> Build Cost</span>
+            <strong className={`econ-value sm ${projectedProfit < 0 || cannotAffordBuild ? 'bad' : 'cost'}`}>
+              ${telemetry.cost.toLocaleString()}
+            </strong>
+            <span className="econ-sub">
+              Bars ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Pts ${telemetry.stationsCost.toLocaleString()}
+            </span>
+          </div>
+          <div className="econ-sep" />
+          <div className="econ-col">
+            <span className="econ-label"><InlineIcon kind="payout" /> Payout</span>
+            <strong className="econ-value sm toll">
+              ${contractPayout.toLocaleString()}
+            </strong>
+            <span className="econ-sub">
+              {telemetry.passedVehicles}/{telemetry.totalConvoy} crossed
+            </span>
+          </div>
+          <div className="econ-sep" />
+          <div className="econ-col">
+            <span className="econ-label">
+              <InlineIcon kind={projectedProfit >= 0 ? 'profit-up' : 'profit-down'} /> Est. Profit
+            </span>
+            <strong className={`econ-value sm ${projectedProfit >= 0 ? 'toll' : 'net-neg'}`}>
+              {formatSignedCash(projectedProfit)}
+            </strong>
+            <span className="econ-sub">
+              Fail fee -${estCleanupFee.toLocaleString()}
+            </span>
+          </div>
+          {!isBuild && (
+            <>
+              <div className="econ-sep" />
+              <div className="econ-col">
+                <span className="econ-label">Live Load</span>
+                <strong
+                  className="econ-value sm"
+                  style={{ color: activeOnBridgeLoadKg > 0 ? getConvoyLoadTier(activeOnBridgeLoadKg).color : '#94a3b8' }}
+                >
+                  {formatLoadTons(activeOnBridgeLoadKg)}
+                </strong>
+                <span className="econ-sub">
+                  {telemetry.activeOnBridgeCount} on span
+                </span>
+              </div>
+            </>
+          )}
+          <div className="margin-bar-track" aria-hidden="true">
+            <span
+              className={`margin-bar-cost ${projectedProfit < 0 ? 'over' : ''}`}
+              style={{ width: `${costPct}%` }}
+            />
+            {profitPct > 0 && (
+              <span className="margin-bar-profit" style={{ width: `${profitPct}%` }} />
+            )}
+          </div>
+        </div>
+        )
+      ) : (
+        <div
+          className={`economy-banner glass ${!isBuild ? 'mode-test' : ''}`}
+          aria-label="Bridge cost and tolls earned"
+        >
+          <div className="econ-col">
+            <span className="econ-label">Bridge Cost</span>
+            <strong className={`econ-value ${overBudget ? 'bad' : 'cost'}`}>
+              ${telemetry.cost.toLocaleString()}
+            </strong>
+            <span className="econ-sub">
+              Bars ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Pts ${telemetry.stationsCost.toLocaleString()}
+            </span>
+          </div>
+          <div className="econ-sep" />
+          <div className="econ-col">
+            <span className="econ-label">Tolls Earned</span>
+            <strong className="econ-value toll">
+              ${telemetry.tollsEarned.toLocaleString()}
+            </strong>
+            <span className="econ-sub">
+              {telemetry.passedVehicles}/{telemetry.totalConvoy} crossed
+            </span>
+          </div>
+          <div className="econ-sep" />
+          <div className="econ-col">
+            <span className="econ-label">Net</span>
+            <strong className={`econ-value ${telemetry.netProfit >= 0 ? 'toll' : 'net-neg'}`}>
+              {telemetry.netProfit >= 0
+                ? `+$${telemetry.netProfit.toLocaleString()}`
+                : `-$${Math.abs(telemetry.netProfit).toLocaleString()}`}
+            </strong>
+            <span className="econ-sub">
+              {telemetry.netProfit >= 0 ? 'Profitable' : 'To break even'}
+            </span>
+          </div>
+        </div>
+      ))}
+
+      {/* Compact Frosted-Glass FPS Indicator (Top-Right) */}
+      <div className="fps-hud" aria-label="Frames per second">
+        <i
+          className="fps-dot"
+          style={{
+            backgroundColor:
+              telemetry.fps >= 50 ? '#34d399' : telemetry.fps >= 30 ? '#fbbf24' : '#fb7185',
+          }}
+          aria-hidden="true"
+        />
+        <span>{telemetry.fps} FPS</span>
+      </div>
+
+      {/* Unmistakable BONUS ROUND Screen (Career Mode after passing required fleet) */}
+      {!welcomeOpen && gameMode === 'career' && bonusPhaseActive && !settlementModal && (
+        <div className="bonus-dock glass" data-demo="bonus-dock" role="region" aria-label="Bonus round extra credits">
+          <div className="bonus-title-banner">
+            <div className="bonus-title-left">
+              <span className="bonus-round-badge">★ BONUS ROUND</span>
+              <span className="bonus-round-sub">
+                Pick vehicles to earn extra credits — or cash out safely anytime
+              </span>
+            </div>
+            <button type="button" className="primary-btn run bonus-cashout-btn" data-demo="cash-out" onClick={handleCashOutBonus}>
+              Cash Out · {formatSignedCash(contractBaseNetProfit + telemetry.bonusTollsEarned)}
+            </button>
+          </div>
+
+          <div className="bonus-dock-head">
+            <div className="bonus-kpi-row">
+              <div className="bonus-kpi safe" data-demo="bonus-kpi-safe">
+                <span className="bonus-kpi-label">Banked Safe</span>
+                <strong>{formatSignedCash(contractBaseNetProfit)}</strong>
+              </div>
+              <div className={`bonus-kpi pot ${telemetry.bonusTollsEarned > 0 ? 'lit' : ''}`} data-demo="bonus-kpi-pot">
+                <span className="bonus-kpi-label">Bonus Earned</span>
+                <strong>+${telemetry.bonusTollsEarned.toLocaleString()}</strong>
+              </div>
+              <div className="bonus-kpi risk" data-demo="collapse-risk">
+                <span className="bonus-kpi-label">Collapse Risk</span>
+                <strong>-${estBonusRisk.toLocaleString()}</strong>
+              </div>
+              <div className="bonus-kpi maxload">
+                <span className="bonus-kpi-label">Max Passed</span>
+                <strong>✓ {maxPassedLoadLabel}</strong>
+              </div>
+              {bonusTier === 1 && activeConvoyLoadKg > 0 && (
+                <div className="bonus-kpi driving">
+                  <span className="bonus-kpi-label">Driving</span>
+                  <strong>{formatLoadTons(activeConvoyLoadKg)}</strong>
+                </div>
+              )}
+            </div>
+
+            <div className="bonus-tier-strip" role="tablist" aria-label="Convoy size tier">
+              {BONUS_CONVOY_TIERS.map((tier) => {
+                const playable = isBonusTierPlayable(bonusUsage, tier);
+                const avail = getAvailableCountForTier(bonusUsage, tier);
+                const mult = getConvoySizeMultiplier(tier);
+                return (
+                  <button
+                    key={tier}
+                    type="button"
+                    role="tab"
+                    data-demo={`tier-${tier}`}
+                    aria-selected={bonusTier === tier}
+                    className={`bonus-tier-btn ${bonusTier === tier ? 'active' : ''} ${!playable ? 'exhausted' : ''}`}
+                    onClick={() => handleSelectBonusTier(tier)}
+                    title={
+                      tier === 1
+                        ? `Solo runs (1×): ${avail} unused vehicles left`
+                        : `${tier}-vehicle convoy (${mult}×): ${avail} unused vehicles left in ${tier}× tier`
+                    }
+                  >
+                    <strong>{tier === 1 ? 'Solo' : `${tier}×`}</strong>
+                    <small>{!playable ? 'Done' : `${mult}×`}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {bonusTier === 1 ? (
+            <div className="bonus-helper-bar">
+              <span>
+                <strong>Solo (1×):</strong> Click a vehicle to send it alone. Crossing also clears all lighter solo vehicles — switch to{' '}
+                <strong>2×, 3×…</strong> above to reuse every vehicle in convoys!
+              </span>
+            </div>
+          ) : (
+            <div className="bonus-staging-bar">
+              <div className="staging-slots">
+                {Array.from({ length: bonusTier }).map((_, idx) => {
+                  const pickedKind = stagedBonusVehicles[idx];
+                  if (pickedKind) {
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="staging-slot filled"
+                        onClick={() =>
+                          setStagedBonusVehicles((prev) => prev.filter((k) => k !== pickedKind))
+                        }
+                        title={`Remove ${VEHICLE_SPECS[pickedKind].name} (${VEHICLE_SPECS[pickedKind].tonnageLabel})`}
+                      >
+                        <VehiclePictogram kind={pickedKind} maxWidth={26} maxHeight={12} />
+                        <em className="slot-ton">{VEHICLE_SPECS[pickedKind].tonnageLabel}</em>
+                      </button>
+                    );
+                  }
+                  return (
+                    <span key={idx} className="staging-slot empty">
+                      +{idx + 1}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="staging-actions">
+                <div
+                  className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
+                  data-demo="staging-load"
+                  style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
+                  aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
+                >
+                  <div className="staging-max-ref">
+                    <span className="staging-load-label">Max Passed</span>
+                    <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
+                  </div>
+                  <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+                    <path
+                      d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"
+                      fill="none"
+                      stroke={displayLoadTier.color}
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M3.6 5.4 L12.4 5.4 L14 13.6 L2 13.6 Z"
+                      fill={displayLoadTier.color}
+                    />
+                  </svg>
+                  <div className="staging-load-meta">
+                    <span className="staging-load-label">
+                      {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
+                      {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
+                      {displayLoadKg > 0 && (
+                        <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
+                          {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
+                        </span>
+                      )}
+                    </span>
+                    <strong className="staging-load-val" style={{ color: displayLoadKg > 0 ? displayLoadTier.color : '#94a3b8' }}>
+                      {displayLoadLabel}
+                    </strong>
+                  </div>
+                  <span className="veh-tier-bars" aria-hidden="true">
+                    {[1, 2, 3, 4].map((b) => (
+                      <i
+                        key={b}
+                        style={{
+                          height: 5 + b * 3,
+                          backgroundColor: b <= displayLoadTier.bars ? displayLoadTier.color : 'rgba(148, 163, 184, 0.24)',
+                        }}
+                      />
+                    ))}
+                  </span>
+                </div>
+                {stagedBonusVehicles.length > 0 && (
+                  <button
+                    type="button"
+                    className="mini-link-btn"
+                    onClick={() => setStagedBonusVehicles([])}
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="bonus-launch-btn"
+                  data-demo="send-convoy"
+                  disabled={stagedBonusVehicles.length !== bonusTier}
+                  onClick={handleLaunchStagedConvoy}
+                >
+                  {stagedBonusVehicles.length === bonusTier
+                    ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
+                    : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="bonus-vehicle-row" data-demo="bonus-vehicle-row">
+            {VEHICLE_LIST.map((v) => {
+              const tier = getVehicleWeightTier(v.mass);
+              const usedInTier = isVehicleUsedInTier(bonusUsage, bonusTier, v.kind);
+              const stagedIdx = stagedBonusVehicles.indexOf(v.kind);
+              const isStaged = stagedIdx !== -1;
+              const tierToll = getBonusVehicleToll(v.kind, bonusTier);
+              return (
+                <button
+                  key={v.kind}
+                  type="button"
+                  data-demo={`bonus-veh-${v.kind}`}
+                  disabled={usedInTier}
+                  className={`bonus-veh-btn ${usedInTier ? 'used' : ''} ${isStaged ? 'staged' : ''}`}
+                  onClick={() => handleBonusVehicleClick(v.kind)}
+                  title={
+                    usedInTier
+                      ? `${v.name} already used in ${bonusTier === 1 ? 'Solo' : `${bonusTier}-vehicle`} tier — choose another convoy size to reuse it`
+                      : bonusTier === 1
+                      ? `Send ${v.name} (${v.tonnageLabel}) solo for +$${tierToll.toLocaleString()}`
+                      : isStaged
+                      ? `Remove ${v.name} from ${bonusTier}-vehicle convoy`
+                      : `Add ${v.name} (${v.tonnageLabel}) to ${bonusTier}-vehicle convoy (+$${tierToll.toLocaleString()})`
+                  }
+                >
+                  {isStaged && <span className="veh-order-badge">#{stagedIdx + 1}</span>}
+                  {usedInTier && (
+                    <span className="veh-used-stamp">
+                      ✓ {bonusTier === 1 ? 'Solo' : `${bonusTier}×`}
+                    </span>
+                  )}
+                  <div className="veh-weight-row">
+                    <span className="bonus-veh-ton" style={{ color: tier.color }}>
+                      {v.tonnageLabel}
+                    </span>
+                    <span className="veh-tier-bars" aria-hidden="true">
+                      {[1, 2, 3, 4].map((b) => (
+                        <i
+                          key={b}
+                          style={{
+                            height: 3 + b * 2,
+                            backgroundColor: b <= tier.bars ? tier.color : 'rgba(148, 163, 184, 0.22)',
+                          }}
+                        />
+                      ))}
+                    </span>
+                  </div>
+                  <div className="bonus-veh-stage">
+                    <VehiclePictogram kind={v.kind} maxWidth={86} maxHeight={34} />
+                  </div>
+                  <span className="bonus-veh-name">{v.shortName}</span>
+                  <span className={`bonus-veh-gain ${bonusTier > 1 ? 'boosted' : ''}`}>
+                    +${tierToll.toLocaleString()}
+                    {bonusTier > 1 && <em>{bonusTierMult}×</em>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {shopToast && <div className="career-toast glass">{shopToast}</div>}
+
+      {/* Pre-Build Contract Briefing Modal — Unified Frosted Glassmorphism */}
+      {!welcomeOpen && gameMode === 'career' && briefingOpen && !shopOpen && (
+        <>
+          <div className="modal-scrim" onClick={() => setBriefingOpen(false)} aria-hidden="true" />
+          <div
+            className="career-modal briefing-modal"
+            data-demo="briefing-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="briefing-title"
+          >
+            <div className="collapse-modal-head">
+              <span className="briefing-pill">Contract {activeContract.index} / {CAREER_CONTRACTS.length}</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="glass-btn briefing-head-btn"
+                  onClick={handleStartDemo}
+                  title="Play narrated interactive demo"
+                >
+                  ▶ Demo
+                </button>
+                <button
+                  type="button"
+                  className="collapse-close"
+                  onClick={() => setBriefingOpen(false)}
+                  aria-label="Close briefing"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <h2 id="briefing-title" data-demo="briefing-title" className="briefing-title">{activeContract.title}</h2>
+            <div className="briefing-specs" data-demo="briefing-specs">
+              {activeContract.siteSummary
+                .split('·')
+                .map((s) => s.trim())
+                .filter(Boolean)
+                .map((part) => (
+                  <span key={part} className="briefing-spec-chip">
+                    {part}
+                  </span>
+                ))}
+              <span className="spacing-pill" data-kind={activeContract.spacingKind}>
+                {activeContract.spacingLabel}
+              </span>
+            </div>
+            <div className="briefing-fleet-grid" data-demo="briefing-fleet">
+              {activeContract.convoy.map((entry, idx) => {
+                const spec = VEHICLE_SPECS[entry.kind];
+                return (
+                  <div key={`${entry.kind}-${idx}`} className="briefing-veh-card">
+                    <span className="b-veh-order">#{idx + 1}</span>
+                    <div className="briefing-veh-stage">
+                      <VehiclePictogram kind={entry.kind} maxWidth={128} maxHeight={46} />
+                    </div>
+                    <strong>{spec.name}</strong>
+                    <span className="b-veh-ton">{spec.tonnageLabel}</span>
+                    <span className="b-veh-toll">+${spec.toll.toLocaleString()}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="briefing-payout-box" data-demo="briefing-payout">
+              <div>
+                <span>Payout</span>
+                <strong>${contractPayout.toLocaleString()}</strong>
+              </div>
+              <div>
+                <span>Your Cash</span>
+                <strong>{formatCash(career.cash)}</strong>
+              </div>
+              <div>
+                <span>Fail Fee</span>
+                <strong>12%</strong>
+              </div>
+            </div>
+            <div className="collapse-actions briefing-actions">
+              <button
+                type="button"
+                className="glass-btn-primary"
+                data-demo="briefing-start"
+                onClick={() => setBriefingOpen(false)}
+              >
+                Start Building →
+              </button>
+              <button
+                type="button"
+                className="glass-btn"
+                data-demo="briefing-reroll"
+                onClick={handleRerollSite}
+                title="Generate a new procedural span, anchor layout & fleet for this contract"
+              >
+                🎲 New Site
+              </button>
+              <button
+                type="button"
+                className="glass-btn"
+                data-demo="briefing-shop"
+                onClick={() => setShopOpen(true)}
+              >
+                🛒 Shop
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Engineering Shop Modal */}
+      {gameMode === 'career' && shopOpen && (
+        <>
+          <div className="modal-scrim" onClick={() => setShopOpen(false)} aria-hidden="true" />
+          <div className="career-modal wide shop-modal glass" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+            <div className="collapse-modal-head">
+              <span className="shop-eyebrow">Engineering Catalog</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="shop-cash-pill">Cash {formatCash(career.cash)}</span>
+                <button
+                  type="button"
+                  className="collapse-close"
+                  onClick={() => setShopOpen(false)}
+                  aria-label="Close shop"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <h2 id="shop-title" className="collapse-title">Upgrade Your Engineering Firm</h2>
+            <p className="collapse-copy">
+              Invest contract profits in stronger materials and long-span templates. Timber, Concrete, Pier &amp; Warren Truss are included free.
+            </p>
+            <div className="shop-sections">
+              {(() => {
+                const templateItems = CAREER_SHOP_ITEMS.filter((i) => i.category === 'template');
+                const materialItems = CAREER_SHOP_ITEMS.filter((i) => i.category === 'material');
+                const deckItems = CAREER_SHOP_ITEMS.filter((i) => i.category === 'deck');
+                const renderShopCard = (item: (typeof CAREER_SHOP_ITEMS)[number]) => {
+                  const owned = career.unlockedIds.includes(item.id);
+                  const canBuy = !owned && career.cash >= item.price;
+                  return (
+                    <div key={item.id} className={`shop-card ${owned ? 'owned' : ''}`}>
+                      <div className="shop-visual">
+                        <ShopPictogram id={item.id} />
+                      </div>
+                      <div className="shop-card-body">
+                        <div className="shop-card-head">
+                          <strong className="shop-name">{item.name}</strong>
+                          <span className="shop-best-tag">{item.bestFor}</span>
+                        </div>
+                        <p className="shop-desc">{item.description}</p>
+                        <div className="shop-card-foot">
+                          <div className="strength-pips" aria-label={`Strength ${item.strength} of 5`}>
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <span
+                                key={n}
+                                className={`strength-pip ${n <= item.strength ? 'on' : ''}`}
+                              />
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            className={`shop-buy-btn ${owned ? 'owned' : canBuy ? 'ready' : ''}`}
+                            disabled={owned || !canBuy}
+                            onClick={() => handleBuyShopItem(item.id)}
+                          >
+                            {owned
+                              ? '✓ Owned'
+                              : canBuy
+                              ? `Unlock $${item.price.toLocaleString()}`
+                              : `$${item.price.toLocaleString()}`}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+                return (
+                  <>
+                    <section className="shop-zone zone-template">
+                      <div className="shop-section-head">
+                        <span className="shop-section-title-wrap">
+                          <span className="shop-zone-index">01</span>
+                          <span className="shop-section-title">Bridge Templates</span>
+                        </span>
+                        <span className="shop-section-note">Pier &amp; Warren included</span>
+                      </div>
+                      <div className="shop-grid">{templateItems.map(renderShopCard)}</div>
+                    </section>
+                    <div className="shop-bottom-split">
+                      <section className="shop-zone zone-material">
+                        <div className="shop-section-head">
+                          <span className="shop-section-title-wrap">
+                            <span className="shop-zone-index">02</span>
+                            <span className="shop-section-title">Build Materials</span>
+                          </span>
+                          <span className="shop-section-note">Timber &amp; Pier included</span>
+                        </div>
+                        <div className="shop-grid-2">{materialItems.map(renderShopCard)}</div>
+                      </section>
+                      <section className="shop-zone zone-deck">
+                        <div className="shop-section-head">
+                          <span className="shop-section-title-wrap">
+                            <span className="shop-zone-index">03</span>
+                            <span className="shop-section-title">Roadway Deck</span>
+                          </span>
+                          <span className="shop-section-note">Timber &amp; Concrete included</span>
+                        </div>
+                        <div className="shop-grid-1">{deckItems.map(renderShopCard)}</div>
+                      </section>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+            <div className="shop-footer">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {career.cash < EMERGENCY_LOAN_THRESHOLD && (
+                  <button type="button" className="action-btn loan-btn" onClick={handleTakeEmergencyLoan}>
+                    Take +${EMERGENCY_LOAN_AMOUNT.toLocaleString()} Loan
+                  </button>
+                )}
+                {!confirmResetCareer ? (
+                  <button
+                    type="button"
+                    className="chip-btn danger"
+                    onClick={() => setConfirmResetCareer(true)}
+                  >
+                    Reset Career
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="chip-btn danger active"
+                      onClick={handleResetCareer}
+                    >
+                      Confirm Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => setConfirmResetCareer(false)}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                )}
+              </div>
+              <button type="button" className="shop-done-btn" onClick={() => setShopOpen(false)}>
+                Done
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Career Settlement Modals (Main Collapse / Bonus Collapse / Cash-Out) */}
+      {gameMode === 'career' && settlementModal?.kind === 'main-collapse' && (
+        <>
+          <div className="collapse-scrim" onClick={handleReinforceFromModal} aria-hidden="true" />
+          <div className="collapse-modal glass" role="dialog" aria-modal="true" aria-labelledby="career-collapse-title">
+            <svg className="collapse-pointer" viewBox="0 0 44 28" fill="none" aria-hidden="true">
+              <path d="M42 14 H8 M16 5 L6 14 L16 23" stroke="#38bdf8" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <div className="collapse-modal-head">
+              <span className="collapse-pill">✕ Contract Failed</span>
+              <button type="button" className="collapse-close" onClick={handleReinforceFromModal} aria-label="Close">×</button>
+            </div>
+            <div className="modal-hero-row">
+              <BrokenBridgeIcon />
+              <div>
+                <h2 id="career-collapse-title" className="collapse-title">Reinforce &amp; Retest</h2>
+                <p className="collapse-copy">
+                  A <strong>12% cleanup fee</strong> was charged — strengthen it at the lowest cost.
+                </p>
+              </div>
+            </div>
+            <div className="collapse-stats">
+              <div className="collapse-stat">
+                <span>Build Cost</span>
+                <strong>${settlementModal.buildCost.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Cleanup Fee</span>
+                <strong style={{ color: '#fb7185' }}>-${settlementModal.cleanupFee.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Passed</span>
+                <strong>{telemetry.passedVehicles}/{telemetry.totalConvoy}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Cash Left</span>
+                <strong style={{ color: career.cash < 0 ? '#fb7185' : '#7dd3fc' }}>{formatCash(career.cash)}</strong>
+              </div>
+            </div>
+            <div className="collapse-guide-list">
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">1</span>
+                <MaterialSwatchIcon kind="steel" compact />
+                <div className="collapse-guide-text">
+                  <strong>Build Material</strong>
+                  Upgrade bars or drag braces onto weak spans
+                </div>
+              </div>
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">2</span>
+                <DeckSwatchIcon kind="concrete" compact />
+                <div className="collapse-guide-text">
+                  <strong>Deck Material</strong>
+                  Switch deck slab for higher yield strength
+                </div>
+              </div>
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">3</span>
+                <StationsMiniIcon count={7} />
+                <div className="collapse-guide-text">
+                  <strong>Support Points</strong>
+                  Add bays to distribute heavy axle loads
+                </div>
+              </div>
+            </div>
+            {career.cash < EMERGENCY_LOAN_THRESHOLD && (
+              <button type="button" className="action-btn loan-btn" style={{ width: '100%' }} onClick={handleTakeEmergencyLoan}>
+                Take +${EMERGENCY_LOAN_AMOUNT.toLocaleString()} Emergency Bank Loan
+              </button>
+            )}
+            <div className="collapse-actions">
+              <button type="button" className="primary-btn edit" onClick={handleReinforceFromModal}>
+                Reinforce Bridge
+              </button>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ border: '1px solid rgba(148,163,184,0.25)', padding: '8px 12px' }}
+                onClick={() => setShopOpen(true)}
+              >
+                🛒 Shop
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {gameMode === 'career' && settlementModal?.kind === 'bonus-collapse' && (
+        <>
+          <div className="modal-scrim" aria-hidden="true" />
+          <div className="career-modal glass" role="dialog" aria-modal="true" aria-labelledby="bonus-collapse-title">
+            <div className="collapse-modal-head">
+              <span className="collapse-pill">✕ Bonus Run Collapse</span>
+            </div>
+            <div className="modal-hero-row">
+              <BrokenBridgeIcon />
+              <div>
+                <h2 id="bonus-collapse-title" className="collapse-title">Pushed Too Far!</h2>
+                <p className="collapse-copy">
+                  Base profit kept, bonus pot forfeited, and <strong>50% maintenance</strong> charged.
+                </p>
+              </div>
+            </div>
+            <div className="collapse-stats">
+              <div className="collapse-stat">
+                <span><InlineIcon kind="shield" /> Base Kept</span>
+                <strong style={{ color: '#34d399' }}>{formatSignedCash(settlementModal.baseNetProfit)}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Bonus Lost</span>
+                <strong style={{ color: '#fcd34d' }}>-${settlementModal.forfeitedBonus.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span><InlineIcon kind="wrench" /> Repair</span>
+                <strong style={{ color: '#fb7185' }}>-${settlementModal.maintenanceBill.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Cash Now</span>
+                <strong style={{ color: '#7dd3fc' }}>{formatCash(career.cash)}</strong>
+              </div>
+            </div>
+            {career.cash < EMERGENCY_LOAN_THRESHOLD && (
+              <button type="button" className="action-btn loan-btn" style={{ width: '100%' }} onClick={handleTakeEmergencyLoan}>
+                Take +${EMERGENCY_LOAN_AMOUNT.toLocaleString()} Emergency Bank Loan
+              </button>
+            )}
+            <div className="collapse-actions">
+              {nextContract && (
+                <button
+                  type="button"
+                  className="primary-btn run"
+                  onClick={() => loadCareerContract(nextContract.id, true)}
+                >
+                  Next: {nextContract.title} →
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary-btn edit"
+                onClick={handleReinforceFromModal}
+              >
+                Rebuild &amp; Retry
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {gameMode === 'career' && settlementModal?.kind === 'cash-out' && (
+        <>
+          <div className="modal-scrim" aria-hidden="true" />
+          <div className="career-modal glass" role="dialog" aria-modal="true" aria-labelledby="cashout-title">
+            <div className="collapse-modal-head">
+              <span className="outcome-pill passed">✓ Contract Complete</span>
+            </div>
+            <div className="modal-hero-row">
+              <TrophyBannerIcon />
+              <div>
+                <h2 id="cashout-title" className="collapse-title">Profits Banked!</h2>
+                <p className="collapse-copy">
+                  Great engineering on <strong>{getContractById(settlementModal.contractId).title}</strong>.
+                </p>
+              </div>
+            </div>
+            {(() => {
+              const b = Math.max(0, settlementModal.baseNetProfit);
+              const bn = Math.max(0, settlementModal.bonusEarned);
+              const tot = Math.max(1, b + bn);
+              return (
+                <div className="earnings-bar" aria-hidden="true">
+                  <span className="earn-base" style={{ width: `${(b / tot) * 100}%` }} />
+                  <span className="earn-bonus" style={{ width: `${(bn / tot) * 100}%` }} />
+                </div>
+              );
+            })()}
+            <div className="collapse-stats">
+              <div className="collapse-stat">
+                <span>Base Profit</span>
+                <strong style={{ color: '#34d399' }}>{formatSignedCash(settlementModal.baseNetProfit)}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Bonus Banked</span>
+                <strong style={{ color: '#fcd34d' }}>+${settlementModal.bonusEarned.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Total Earned</span>
+                <strong style={{ color: '#34d399' }}>{formatSignedCash(settlementModal.totalProfit)}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Company Cash</span>
+                <strong style={{ color: '#7dd3fc' }}>{formatCash(career.cash)}</strong>
+              </div>
+            </div>
+            <div className="collapse-actions">
+              {nextContract && (
+                <button
+                  type="button"
+                  className="primary-btn run"
+                  onClick={() => loadCareerContract(nextContract.id, true)}
+                >
+                  Next: {nextContract.title} →
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary-btn edit"
+                onClick={() => setShopOpen(true)}
+              >
+                🛒 Shop
+              </button>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ border: '1px solid rgba(148,163,184,0.28)', padding: '8px 12px' }}
+                onClick={() => loadCareerContract(settlementModal.contractId, false)}
+              >
+                Optimize
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Sandbox Collapse Objective Modal pointing to right-panel reinforcement controls */}
+      {gameMode === 'sandbox' && collapseModalOpen && (
+        <>
+          <div className="collapse-scrim" onClick={handleDismissCollapseModal} aria-hidden="true" />
+          <div
+            className="collapse-modal glass"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="collapse-modal-title"
+          >
+            <svg
+              className="collapse-pointer"
+              viewBox="0 0 44 28"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M42 14 H8 M16 5 L6 14 L16 23"
+                stroke="#38bdf8"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="collapse-modal-head">
+              <span className="collapse-pill">✕ Bridge Collapsed</span>
+              <button
+                type="button"
+                className="collapse-close"
+                onClick={handleDismissCollapseModal}
+                aria-label="Close collapse dialog"
+              >
+                ×
+              </button>
+            </div>
+            <h2 id="collapse-modal-title" className="collapse-title">
+              Reinforce for Lowest Cost
+            </h2>
+            <p className="collapse-copy">
+              Your bridge failed under load. Add or adjust supports to carry the full fleet across at the{' '}
+              <strong>lowest cost possible</strong>.
+            </p>
+            <div className="collapse-stats">
+              <div className="collapse-stat">
+                <span>Cost</span>
+                <strong>${telemetry.cost.toLocaleString()}</strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Tolls</span>
+                <strong style={{ color: '#34d399' }}>
+                  ${telemetry.tollsEarned.toLocaleString()}
+                </strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Passed</span>
+                <strong>
+                  {telemetry.passedVehicles}/{telemetry.totalConvoy}
+                </strong>
+              </div>
+              <div className="collapse-stat">
+                <span>Broken</span>
+                <strong style={{ color: '#fb7185' }}>
+                  {telemetry.brokenMemberCount + telemetry.brokenDeckElemCount}
+                </strong>
+              </div>
+            </div>
+            <div className="collapse-guide-list">
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">1</span>
+                <div className="collapse-guide-text">
+                  <strong>Build Material</strong>
+                  Switch material or drag new bars onto the bridge
+                </div>
+              </div>
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">2</span>
+                <div className="collapse-guide-text">
+                  <strong>Deck Material</strong>
+                  Upgrade or lighten the road slab
+                </div>
+              </div>
+              <div className="collapse-guide-item">
+                <span className="collapse-guide-arrow">←</span>
+                <span className="spotlight-badge">3</span>
+                <div className="collapse-guide-text">
+                  <strong>Support Points</strong>
+                  Tune truss &amp; pier spacing along the span
+                </div>
+              </div>
+            </div>
+            <div className="collapse-actions">
+              <button
+                type="button"
+                className="primary-btn edit"
+                onClick={handleReinforceFromModal}
+              >
+                Reinforce Bridge
+              </button>
+              <button
+                type="button"
+                className="action-btn"
+                style={{ border: '1px solid rgba(148,163,184,0.25)', padding: '8px 12px' }}
+                onClick={handleReplayTest}
+              >
+                ↻ Replay
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      <DemoTour
+        active={demoActive}
+        outcome={telemetry.outcome}
+        bonusPhaseActive={bonusPhaseActive}
+        onStop={handleStopDemo}
+        onAudioDuck={handleDemoAudioDuck}
+      />
+    </div>
+  );
+}

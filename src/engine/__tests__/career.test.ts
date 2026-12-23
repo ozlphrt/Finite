@@ -1,0 +1,525 @@
+import { describe, expect, it } from 'vitest';
+import { BRIDGE_LEVELS } from '../bridgeLevels';
+import { VEHICLE_SPECS } from '../bridgeMaterials';
+import { BridgeWorld } from '../bridgeWorld';
+import {
+  BONUS_TOLL_SCALE,
+  calcBonusConvoyReward,
+  calcBonusMaintenanceBill,
+  calcMainCollapseFee,
+  CAREER_CONTRACTS,
+  CAREER_SHOP_ITEMS,
+  createEmptyBonusUsage,
+  createInitialBonusUsageForContract,
+  createInitialCareerState,
+  EMERGENCY_LOAN_AMOUNT,
+  getBonusVehicleToll,
+  getContractById,
+  getContractPayout,
+  getContractTolls,
+  getConvoySizeMultiplier,
+  isBonusTierPlayable,
+  isContractUnlocked,
+  isDeckMaterialUnlocked,
+  isMemberMaterialUnlocked,
+  isTemplateUnlocked,
+  isVehicleUsedInTier,
+  markLighterSoloVehiclesCleared,
+  purchaseShopItem,
+  recordBonusConvoyUsage,
+  resolveProceduralContract,
+  settleBonusCashOut,
+  settleBonusCollapse,
+  settleMainContractCollapse,
+  settleMainContractPass,
+  STARTING_CASH,
+  takeEmergencyLoan,
+} from '../career';
+
+describe('Engineering Career Economy & Progression', () => {
+  it('defines 10 valid escalating contracts mapped to BRIDGE_LEVELS', () => {
+    expect(CAREER_CONTRACTS.length).toBe(10);
+    const levelIds = new Set(BRIDGE_LEVELS.map((l) => l.id));
+    let prevPayout = 0;
+    for (let i = 0; i < CAREER_CONTRACTS.length; i++) {
+      const c = CAREER_CONTRACTS[i];
+      expect(c.index).toBe(i + 1);
+      expect(levelIds.has(c.id)).toBe(true);
+      expect(c.convoy.length).toBeGreaterThanOrEqual(3);
+      const payout = getContractPayout(c);
+      expect(payout).toBeGreaterThan(getContractTolls(c));
+      expect(payout).toBeGreaterThan(prevPayout);
+      prevPayout = payout;
+    }
+  });
+
+  it('starts with Timber/Concrete/Pier/Warren free and gates advanced unlocks behind the shop', () => {
+    let state = createInitialCareerState();
+    expect(state.cash).toBe(STARTING_CASH);
+    expect(isMemberMaterialUnlocked(state, 'timber')).toBe(true);
+    expect(isMemberMaterialUnlocked(state, 'pier')).toBe(true);
+    expect(isMemberMaterialUnlocked(state, 'steel')).toBe(false);
+    expect(isMemberMaterialUnlocked(state, 'cable')).toBe(false);
+    expect(isDeckMaterialUnlocked(state, 'timber')).toBe(true);
+    expect(isDeckMaterialUnlocked(state, 'concrete')).toBe(true);
+    expect(isDeckMaterialUnlocked(state, 'steel')).toBe(false);
+    expect(isTemplateUnlocked(state, 'pier')).toBe(true);
+    expect(isTemplateUnlocked(state, 'warren')).toBe(true);
+    expect(isTemplateUnlocked(state, 'pratt')).toBe(false);
+    expect(isContractUnlocked(state, 'creek')).toBe(true);
+    expect(isContractUnlocked(state, 'river')).toBe(false);
+
+    // Tighter starting cash ($4,000) prevents buying Steel Struts ($9,000) right at the start
+    const steelItem = CAREER_SHOP_ITEMS.find((i) => i.id === 'mat:steel')!;
+    expect(purchaseShopItem(state, 'mat:steel').ok).toBe(false);
+
+    // After earning profits, Steel Struts can be unlocked
+    state = { ...state, cash: state.cash + 8000 };
+    const beforeBuy = state.cash;
+    const buy = purchaseShopItem(state, 'mat:steel');
+    expect(buy.ok).toBe(true);
+    state = buy.state;
+    expect(state.cash).toBe(beforeBuy - steelItem.price);
+    expect(isMemberMaterialUnlocked(state, 'steel')).toBe(true);
+
+    // Duplicate purchase rejected
+    const dup = purchaseShopItem(state, 'mat:steel');
+    expect(dup.ok).toBe(false);
+  });
+
+  it('handles main pass, 12% cleanup fee, bonus cash-out, 50% bonus maintenance bill, and emergency loan', () => {
+    let state = createInitialCareerState();
+    const c1 = getContractById('creek');
+    const payout = getContractPayout(c1);
+
+    // Main collapse charges 12% cleanup fee (min $250)
+    expect(calcMainCollapseFee(1000)).toBe(250);
+    expect(calcMainCollapseFee(5000)).toBe(600);
+    const fail = settleMainContractCollapse(state, 5000);
+    expect(fail.cleanupFee).toBe(600);
+    expect(fail.state.cash).toBe(STARTING_CASH - 600);
+    expect(fail.state.totalBridgesCollapsed).toBe(1);
+    state = fail.state;
+
+    // Main pass banks payout - buildCost and unlocks contract 2
+    const pass = settleMainContractPass(state, 'creek', 3500);
+    expect(pass.netProfit).toBe(payout - 3500);
+    expect(pass.state.cash).toBe(state.cash + (payout - 3500));
+    expect(isContractUnlocked(pass.state, 'river')).toBe(true);
+    state = pass.state;
+
+    // Bonus cash-out adds unbanked bonus pot on top of banked base profit
+    const cashOut = settleBonusCashOut(state, 'creek', pass.netProfit, 1800);
+    expect(cashOut.totalProfit).toBe(pass.netProfit + 1800);
+    expect(cashOut.state.cash).toBe(state.cash + 1800);
+    expect(cashOut.state.bestProfitByContract.creek).toBe(pass.netProfit + 1800);
+
+    // Bonus collapse forfeits bonus and charges 50% maintenance (min $600), keeping base cash
+    expect(calcBonusMaintenanceBill(1000)).toBe(600);
+    expect(calcBonusMaintenanceBill(4000)).toBe(2000);
+    const bFail = settleBonusCollapse(state, 4000, 2400);
+    expect(bFail.maintenanceBill).toBe(2000);
+    expect(bFail.forfeitedBonus).toBe(2400);
+    expect(bFail.state.cash).toBe(state.cash - 2000);
+    expect(bFail.state.totalMaintenancePaid).toBe(600 + 2000);
+
+    // Emergency loan adds cash and tracks debt
+    const loaned = takeEmergencyLoan(bFail.state);
+    expect(loaned.cash).toBe(bFail.state.cash + EMERGENCY_LOAN_AMOUNT);
+    expect(loaned.debt).toBe(EMERGENCY_LOAN_AMOUNT);
+  });
+
+  it('loads Contract 1 as a bare deck, passes economically with a center pier, and awards simultaneous bonus multipliers', () => {
+    const c1 = getContractById('creek');
+    const world = new BridgeWorld(c1.id, 'high');
+    world.loadBareContract(c1.id, c1.recommendedDeck, c1.convoy, c1.defaultStations);
+
+    expect(world.activeTemplate).toBe('none');
+    expect(world.members.length).toBe(0);
+    expect(world.autoComboWaves).toBe(false);
+    expect(world.activeConvoy.length).toBe(4);
+
+    // Build an economical center pier (Timber deck + single concrete pier + 3 pts)
+    world.applyTemplate('pier', false);
+    const buildCost = world.getBuildCost();
+    const payout = getContractPayout(c1);
+    expect(payout - buildCost).toBeGreaterThan(0);
+
+    world.breakable = true;
+    world.startTest(true);
+    let frames = 0;
+    while (world.outcome === 'running' && frames < 2400) {
+      world.step(1 / 60, 2);
+      frames++;
+    }
+
+    expect(world.outcome).toBe('passed');
+    expect(world.brokenMemberCount + world.brokenDeckElemCount).toBe(0);
+    expect(world.bonusTollsEarned).toBe(0);
+
+    // Dispatch 2 bonus vehicles simultaneously -> both should get 1.5x bonus multiplier!
+    const v1 = world.spawnBonusVehicle('car');
+    const v2 = world.spawnBonusVehicle('pickup');
+    // Place them side-by-side entering the span so both overlap on the bridge
+    v1.x = -3.0;
+    v1.prevX = -3.0;
+    v2.x = -7.0;
+    v2.prevX = -7.0;
+
+    for (let f = 0; f < 900; f++) {
+      world.step(1 / 60, 2);
+      if (v1.passed && v2.passed) break;
+    }
+
+    expect(v1.passed).toBe(true);
+    expect(v2.passed).toBe(true);
+    const baseSum = VEHICLE_SPECS.car.toll + VEHICLE_SPECS.pickup.toll;
+    expect(world.bonusTollsEarned).toBeGreaterThan(baseSum);
+    expect(world.bonusTollsEarned).toBe(Math.round(baseSum * 1.5));
+  });
+
+  it('enforces per-convoy-size once-only vehicle usage and clears lighter vehicles after a Solo crossing', () => {
+    let usage = createEmptyBonusUsage();
+
+    // Ambulance used in 1x cannot be reused in 1x, but CAN be used in 2x
+    usage = recordBonusConvoyUsage(usage, 1, ['ambulance']);
+    expect(isVehicleUsedInTier(usage, 1, 'ambulance')).toBe(true);
+    expect(recordBonusConvoyUsage(usage, 1, ['ambulance'])).toBe(usage);
+    expect(isVehicleUsedInTier(usage, 2, 'ambulance')).toBe(false);
+
+    // Ambulance used in 2x convoy cannot be reused in another 2x convoy, but IS free in 3x..9x
+    usage = recordBonusConvoyUsage(usage, 2, ['car', 'ambulance']);
+    expect(isVehicleUsedInTier(usage, 2, 'ambulance')).toBe(true);
+    expect(recordBonusConvoyUsage(usage, 2, ['bus', 'ambulance'])).toBe(usage);
+    for (const tier of [3, 4, 5, 6, 7, 8, 9]) {
+      expect(isVehicleUsedInTier(usage, tier, 'ambulance')).toBe(false);
+    }
+
+    // After 8 of 9 vehicles used in Tier 2, only 1 remains so Tier 2 is no longer playable
+    usage = recordBonusConvoyUsage(usage, 2, ['pickup', 'bus']);
+    usage = recordBonusConvoyUsage(usage, 2, ['fire-truck', 'dump-truck']);
+    usage = recordBonusConvoyUsage(usage, 2, ['mixer', 'semi']);
+    expect(isBonusTierPlayable(usage, 2)).toBe(false);
+
+    // Lighter-vehicle clearing on Solo (1x): Bus crossing clears car, pickup, ambulance, bus ONLY in Tier 1
+    const cleared = markLighterSoloVehiclesCleared(createEmptyBonusUsage(), 'bus');
+    expect(isVehicleUsedInTier(cleared, 1, 'car')).toBe(true);
+    expect(isVehicleUsedInTier(cleared, 1, 'pickup')).toBe(true);
+    expect(isVehicleUsedInTier(cleared, 1, 'ambulance')).toBe(true);
+    expect(isVehicleUsedInTier(cleared, 1, 'bus')).toBe(true);
+    expect(isVehicleUsedInTier(cleared, 1, 'fire-truck')).toBe(false);
+    expect(isVehicleUsedInTier(cleared, 1, 'crane')).toBe(false);
+    // All 9 vehicles remain enabled in convoy tiers 2x+
+    expect(isVehicleUsedInTier(cleared, 2, 'car')).toBe(false);
+    expect(isVehicleUsedInTier(cleared, 2, 'ambulance')).toBe(false);
+    expect(isVehicleUsedInTier(cleared, 2, 'bus')).toBe(false);
+
+    // Physics integration: spawnBonusConvoy records solo pass & awards exact tier multipliers
+    const c1 = getContractById('creek');
+    const world = new BridgeWorld(c1.id, 'high');
+    world.loadBareContract(c1.id, c1.recommendedDeck, c1.convoy, c1.defaultStations);
+    world.applyTemplate('pier', false);
+    world.startTest(false);
+
+    const solo = world.spawnBonusConvoy(['ambulance'], 1.0);
+    solo[0].x = -2;
+    solo[0].prevX = -2;
+    for (let f = 0; f < 600; f++) {
+      world.step(1 / 60, 2);
+      if (solo[0].passed) break;
+    }
+    expect(solo[0].passed).toBe(true);
+    expect(world.passedSoloBonusKinds).toContain('ambulance');
+    expect(world.bonusTollsEarned).toBe(VEHICLE_SPECS.ambulance.toll);
+
+    const beforeConvoy = world.bonusTollsEarned;
+    const convoy = world.spawnBonusConvoy(['car', 'ambulance'], 1.5);
+    convoy[0].x = -2;
+    convoy[0].prevX = -2;
+    convoy[1].x = -7;
+    convoy[1].prevX = -7;
+    for (let f = 0; f < 700; f++) {
+      world.step(1 / 60, 2);
+      if (convoy.every((v) => v.passed)) break;
+    }
+    expect(convoy.every((v) => v.passed)).toBe(true);
+    expect(world.bonusTollsEarned - beforeConvoy).toBe(
+      Math.round((VEHICLE_SPECS.car.toll + VEHICLE_SPECS.ambulance.toll) * 1.5)
+    );
+
+    // Pre-disabling contract-passed vehicles in Solo (1x)
+    const creekInit = createInitialBonusUsageForContract(getContractById('creek'));
+    expect(isVehicleUsedInTier(creekInit, 1, 'car')).toBe(true);
+    expect(isVehicleUsedInTier(creekInit, 1, 'pickup')).toBe(true);
+    expect(isVehicleUsedInTier(creekInit, 1, 'ambulance')).toBe(true);
+    expect(isVehicleUsedInTier(creekInit, 1, 'bus')).toBe(false);
+    expect(isVehicleUsedInTier(creekInit, 1, 'crane')).toBe(false);
+    expect(isVehicleUsedInTier(creekInit, 2, 'car')).toBe(false);
+    expect(isVehicleUsedInTier(creekInit, 2, 'ambulance')).toBe(false);
+
+    const quarryInit = createInitialBonusUsageForContract(getContractById('quarry'));
+    expect(isBonusTierPlayable(quarryInit, 1)).toBe(false);
+    expect(isBonusTierPlayable(quarryInit, 2)).toBe(true);
+  });
+
+  it('starts slower vehicles first in multi-vehicle bonus convoys so faster ones catch up and overtake on the bridge', () => {
+    const c2 = getContractById('river');
+    const world = new BridgeWorld(c2.id, 'high');
+    world.loadBareContract(c2.id, 'concrete', c2.convoy, 8);
+    world.applyTemplate('warren', false);
+    world.breakable = false;
+    world.startTest(false);
+
+    // Pickup (4.2 m/s) & Fire Truck (3.3 m/s): slower Fire Truck must lead, faster Pickup starts behind
+    const convoy = world.spawnBonusConvoy(['pickup', 'fire-truck'], 1.5);
+    expect(convoy.length).toBe(2);
+    const [fire, pickup] = convoy;
+    expect(fire.kind).toBe('fire-truck');
+    expect(pickup.kind).toBe('pickup');
+    expect(pickup.x).toBeLessThan(fire.x);
+
+    const halfSpan = world.level.span * 0.5;
+    let minCenterDistOnBridge = Infinity;
+    let overtookOnBridge = false;
+
+    for (let f = 0; f < 1200; f++) {
+      world.step(1 / 60, 2);
+      const bothOnBridge =
+        fire.x >= -halfSpan &&
+        fire.x <= halfSpan &&
+        pickup.x >= -halfSpan &&
+        pickup.x <= halfSpan;
+      if (bothOnBridge) {
+        minCenterDistOnBridge = Math.min(minCenterDistOnBridge, Math.abs(pickup.x - fire.x));
+      }
+      if (!overtookOnBridge && pickup.x > fire.x && fire.x <= halfSpan + 1.0) {
+        overtookOnBridge = true;
+      }
+      if (fire.passed && pickup.passed) break;
+    }
+
+    expect(fire.passed).toBe(true);
+    expect(pickup.passed).toBe(true);
+    expect(minCenterDistOnBridge).toBeLessThan(2.0);
+    expect(overtookOnBridge).toBe(true);
+    expect(pickup.x).toBeGreaterThan(fire.x);
+  });
+
+  it('orders 3-vehicle bonus convoys slowest-first, converges tightly at midspan, and overtakes on the bridge', () => {
+    const c6 = getContractById('harbor');
+    const world = new BridgeWorld(c6.id, 'high');
+    world.loadBareContract(c6.id, 'concrete', c6.convoy, 8);
+    world.applyTemplate('tied-arch', false);
+    world.breakable = false;
+    world.startTest(false);
+
+    // Selected fastest-first (car 4.6, ambulance 4.0, fire-truck 3.3) -> must launch fire -> amb -> car
+    const convoy = world.spawnBonusConvoy(['car', 'ambulance', 'fire-truck'], 2.0);
+    expect(convoy.map((v) => v.kind)).toEqual(['fire-truck', 'ambulance', 'car']);
+    const [fire, amb, car] = convoy;
+    expect(fire.x).toBeGreaterThan(amb.x);
+    expect(amb.x).toBeGreaterThan(car.x);
+
+    const halfSpan = world.level.span * 0.5;
+    let checkedEntryOrder = false;
+    let minSpreadOnBridge = Infinity;
+
+    for (let f = 0; f < 1500; f++) {
+      world.step(1 / 60, 2);
+      if (!checkedEntryOrder && fire.x >= -halfSpan) {
+        checkedEntryOrder = true;
+        expect(fire.x).toBeGreaterThan(amb.x);
+        expect(amb.x).toBeGreaterThan(car.x);
+      }
+      const allOnBridge =
+        fire.x >= -halfSpan &&
+        fire.x <= halfSpan &&
+        amb.x >= -halfSpan &&
+        amb.x <= halfSpan &&
+        car.x >= -halfSpan &&
+        car.x <= halfSpan;
+      if (allOnBridge) {
+        const spread = Math.max(fire.x, amb.x, car.x) - Math.min(fire.x, amb.x, car.x);
+        minSpreadOnBridge = Math.min(minSpreadOnBridge, spread);
+      }
+      if (fire.passed && amb.passed && car.passed) break;
+    }
+
+    expect(checkedEntryOrder).toBe(true);
+    expect(fire.passed && amb.passed && car.passed).toBe(true);
+    expect(minSpreadOnBridge).toBeLessThan(2.5);
+    expect(car.x).toBeGreaterThan(amb.x);
+    expect(amb.x).toBeGreaterThan(fire.x);
+    expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBe(20000);
+  });
+
+  it('tracks max passed convoy load only after all vehicles in a convoy cross', () => {
+    const c1 = getContractById('creek');
+    const world = new BridgeWorld(c1.id, 'high');
+    world.loadBareContract(c1.id, 'concrete', c1.convoy, c1.defaultStations);
+    world.applyTemplate('pier', false);
+    world.breakable = true;
+    world.startTest(true);
+
+    for (let f = 0; f < 2400 && world.outcome === 'running'; f++) {
+      world.step(1 / 60, 2);
+    }
+    expect(world.outcome).toBe('passed');
+    expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBeGreaterThanOrEqual(
+      VEHICLE_SPECS.ambulance.mass
+    );
+    const baselineMax = world.getTelemetry(60).maxPassedConvoyLoadKg;
+
+    const convoy = world.spawnBonusConvoy(['car', 'pickup', 'ambulance'], 2.0);
+    expect(world.getTelemetry(60).activeConvoyLoadKg).toBe(9200);
+    // Before all 3 finish, maxPassedConvoyLoadKg must NOT jump to 9200
+    let sawPartialWithoutUpdate = false;
+    for (let f = 0; f < 1600; f++) {
+      world.step(1 / 60, 2);
+      const passedCount = convoy.filter((v) => v.passed).length;
+      if (passedCount > 0 && passedCount < convoy.length) {
+        expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBe(baselineMax);
+        expect(world.getTelemetry(60).activeConvoyLoadKg).toBe(9200);
+        sawPartialWithoutUpdate = true;
+      }
+      if (passedCount === convoy.length) break;
+    }
+    expect(sawPartialWithoutUpdate).toBe(true);
+    expect(convoy.every((v) => v.passed)).toBe(true);
+    expect(world.getTelemetry(60).activeConvoyLoadKg).toBe(0);
+    expect(world.getTelemetry(60).maxPassedConvoyLoadKg).toBe(9200);
+  });
+
+  it('supports mixed-material painting/scopes, rebalanced bonus economy, and procedural contract variations', () => {
+    // 1. Mixed materials: concrete pier under deck + steel truss above deck
+    const world = new BridgeWorld('river', 'high');
+    world.setStationCount(4);
+    world.applyTemplate('warren', false);
+    const pierAnchor = world.anchorJoints.find((a) => a.x === 0 && a.y < -1);
+    const centerBot = world.botStations.find((s) => Math.abs(s.x) < 0.01);
+    if (pierAnchor && centerBot) {
+      world.addMember(pierAnchor.x, pierAnchor.y, centerBot.x, centerBot.y, 'steel');
+    }
+    expect(world.applyMemberMaterialToScope('pier', 'under')).toBe(true);
+    expect(world.applyMemberMaterialToScope('timber', 'top')).toBe(true);
+    expect(world.applyMemberMaterialToScope('steel', 'top')).toBe(true);
+    const lookup = world.buildJointLookup();
+    const underMats = world.members
+      .filter((m) => {
+        const a = lookup.get(m.jointA);
+        const b = lookup.get(m.jointB);
+        return a && b && 0.5 * (a.y + b.y) < -0.1;
+      })
+      .map((m) => m.materialId);
+    const topMats = world.members
+      .filter((m) => {
+        const a = lookup.get(m.jointA);
+        const b = lookup.get(m.jointB);
+        return a && b && 0.5 * (a.y + b.y) >= -0.1;
+      })
+      .map((m) => m.materialId);
+    if (underMats.length > 0) expect(underMats.every((m) => m === 'pier')).toBe(true);
+    expect(topMats.every((m) => m === 'steel')).toBe(true);
+
+    // paintMemberNear switches a single bar back to timber without altering others
+    const firstTop = world.members.find((m) => {
+      const a = lookup.get(m.jointA);
+      const b = lookup.get(m.jointB);
+      return a && b && 0.5 * (a.y + b.y) >= -0.1 && m.restLength <= 6.5;
+    });
+    if (firstTop) {
+      const a = lookup.get(firstTop.jointA)!;
+      const b = lookup.get(firstTop.jointB)!;
+      const res = world.paintMemberNear(0.5 * (a.x + b.x), 0.5 * (a.y + b.y), 'timber', 0.6);
+      expect(res.painted).toBe(true);
+      expect(world.members.some((m) => m.materialId === 'timber')).toBe(true);
+      expect(world.members.some((m) => m.materialId === 'steel')).toBe(true);
+    }
+
+    // 2. Rebalanced bonus economy
+    expect(getConvoySizeMultiplier(1)).toBe(1);
+    expect(getConvoySizeMultiplier(3)).toBe(1.5);
+    expect(getConvoySizeMultiplier(5)).toBe(2);
+    expect(getBonusVehicleToll('car', 1)).toBe(Math.round(VEHICLE_SPECS.car.toll * BONUS_TOLL_SCALE));
+    expect(calcBonusConvoyReward(['car', 'pickup', 'ambulance'], 3)).toBeLessThan(
+      getContractPayout(getContractById('creek'))
+    );
+
+    // 3. Deterministic procedural contract variations
+    const rA1 = resolveProceduralContract('river', 101);
+    const rA2 = resolveProceduralContract('river', 101);
+    const rB = resolveProceduralContract('river', 202);
+    expect(rA1).toEqual(rA2);
+    const differs =
+      rA1.levelOverride.span !== rB.levelOverride.span ||
+      rA1.levelOverride.canyonDepth !== rB.levelOverride.canyonDepth ||
+      JSON.stringify(rA1.levelOverride.anchors) !== JSON.stringify(rB.levelOverride.anchors) ||
+      JSON.stringify(rA1.contract.convoy) !== JSON.stringify(rB.contract.convoy);
+    expect(differs).toBe(true);
+
+    world.loadBareContract(
+      rB.contract.id,
+      rB.contract.recommendedDeck,
+      rB.contract.convoy,
+      rB.contract.defaultStations,
+      rB.levelOverride
+    );
+    expect(world.level.span).toBe(rB.levelOverride.span);
+  });
+
+  it('keeps support portals and all templates mirror-symmetrical across every support count (3 to 17 pts)', () => {
+    const templates = [
+      'pier',
+      'warren',
+      'pratt',
+      'howe',
+      'arch',
+      'tied-arch',
+      'cable-stayed',
+      'suspension',
+    ] as const;
+    const world = new BridgeWorld('river', 'high');
+    const eps = 1e-6;
+
+    for (let sc = 2; sc <= 16; sc++) {
+      world.setStationCount(sc);
+      const top = world.topStations;
+      const bot = world.botStations;
+      expect(top.length).toBe(sc + 1);
+      expect(bot.length).toBe(sc + 1);
+
+      for (let i = 0; i <= sc; i++) {
+        expect(top[i].col + top[sc - i].col).toBe(world.nx);
+        expect(Math.abs(top[i].x + top[sc - i].x)).toBeLessThan(eps);
+        expect(Math.abs(bot[i].x + bot[sc - i].x)).toBeLessThan(eps);
+      }
+
+      for (const tpl of templates) {
+        world.applyTemplate(tpl, false);
+        const lookup = world.buildJointLookup();
+        const segKey = (ax: number, ay: number, bx: number, by: number): string => {
+          const r = (v: number) => Math.round(v * 1000) / 1000;
+          const p1 = `${r(ax)},${r(ay)}`;
+          const p2 = `${r(bx)},${r(by)}`;
+          return p1 <= p2 ? `${p1}|${p2}` : `${p2}|${p1}`;
+        };
+        const segs = new Set<string>();
+        for (const m of world.members) {
+          const a = lookup.get(m.jointA);
+          const b = lookup.get(m.jointB);
+          expect(a && b).toBeTruthy();
+          segs.add(segKey(a!.x, a!.y, b!.x, b!.y));
+        }
+        for (const m of world.members) {
+          const a = lookup.get(m.jointA)!;
+          const b = lookup.get(m.jointB)!;
+          const mirrored = segKey(-a.x, a.y, -b.x, b.y);
+          expect(
+            segs.has(mirrored),
+            `Template ${tpl} with stationCount=${sc} missing mirrored member for (${a.x},${a.y})->(${b.x},${b.y})`
+          ).toBe(true);
+        }
+      }
+    }
+  });
+});

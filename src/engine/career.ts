@@ -1,0 +1,820 @@
+import { getLevelById } from './bridgeLevels';
+import { VEHICLE_LIST, VEHICLE_SPECS } from './bridgeMaterials';
+import type {
+  BridgeLevel,
+  ConvoyEntry,
+  DeckMaterialId,
+  MemberMaterialId,
+  TemplateId,
+  VehicleKind,
+} from './bridgeTypes';
+
+export const CAREER_STORAGE_KEY = 'finite-career-v1';
+export const STARTING_CASH = 4000;
+export const CLEANUP_FEE_RATE = 0.12;
+export const BONUS_MAINTENANCE_RATE = 0.50;
+export const EMERGENCY_LOAN_AMOUNT = 3500;
+export const EMERGENCY_LOAN_THRESHOLD = 1500;
+
+export type GameMode = 'career' | 'sandbox';
+
+export type CareerShopItemId =
+  | 'mat:steel'
+  | 'mat:cable'
+  | 'deck:steel'
+  | 'tpl:pratt'
+  | 'tpl:howe'
+  | 'tpl:arch'
+  | 'tpl:tied-arch'
+  | 'tpl:cable-stayed'
+  | 'tpl:suspension';
+
+export interface CareerShopItem {
+  id: CareerShopItemId;
+  name: string;
+  category: 'material' | 'deck' | 'template';
+  price: number;
+  description: string;
+  badge: string;
+  strength: number; // 1..5 visual bar rating
+  bestFor: string;
+}
+
+export interface CareerContract {
+  id: string;
+  index: number;
+  title: string;
+  client: string;
+  siteSummary: string;
+  spacingLabel: string;
+  spacingKind: 'single' | 'close' | 'simultaneous';
+  convoy: ConvoyEntry[];
+  completionBonus: number;
+  recommendedDeck: DeckMaterialId;
+  defaultStations: number;
+}
+
+export interface CareerState {
+  cash: number;
+  debt: number;
+  unlockedIds: CareerShopItemId[];
+  completedContractIds: string[];
+  bestProfitByContract: Record<string, number>;
+  totalEarned: number;
+  totalMaintenancePaid: number;
+  totalBridgesCollapsed: number;
+  activeContractId: string;
+  careerSeed: number;
+}
+
+export const CAREER_SHOP_ITEMS: CareerShopItem[] = [
+  {
+    id: 'tpl:pratt',
+    name: 'Pratt Truss',
+    category: 'template',
+    price: 4500,
+    description: 'Strong overhead frame that holds steady across mid-sized rivers.',
+    badge: 'Template',
+    strength: 3,
+    bestFor: 'Mid Rivers',
+  },
+  {
+    id: 'tpl:howe',
+    name: 'Under-Deck Truss',
+    category: 'template',
+    price: 6500,
+    description: 'Support frame hidden under the road so the view above stays open.',
+    badge: 'Template',
+    strength: 3,
+    bestFor: 'Deep Valleys',
+  },
+  {
+    id: 'tpl:arch',
+    name: 'Under-Deck Arch',
+    category: 'template',
+    price: 12000,
+    description: 'Curved arch braces against cliff walls — no water pillars needed.',
+    badge: 'Template',
+    strength: 4,
+    bestFor: 'No-Pier Gorges',
+  },
+  {
+    id: 'tpl:tied-arch',
+    name: 'Bowstring Arch',
+    category: 'template',
+    price: 16000,
+    description: 'Graceful overhead rainbow arch that hangs the road underneath.',
+    badge: 'Template',
+    strength: 4,
+    bestFor: 'Wide Channels',
+  },
+  {
+    id: 'tpl:cable-stayed',
+    name: 'Cable-Stayed',
+    category: 'template',
+    price: 24000,
+    description: 'Twin bank towers with fan-shaped steel cables lifting the road.',
+    badge: 'Template',
+    strength: 5,
+    bestFor: 'Long Heavy Spans',
+  },
+  {
+    id: 'tpl:suspension',
+    name: 'Suspension Bridge',
+    category: 'template',
+    price: 32000,
+    description: 'Classic Golden-Gate style hanging cables for the widest crossings.',
+    badge: 'Template',
+    strength: 5,
+    bestFor: 'Widest Crossings',
+  },
+  {
+    id: 'mat:steel',
+    name: 'Steel Struts',
+    category: 'material',
+    price: 9000,
+    description: 'Heavy-duty metal beams — 3× stronger than wood for longer spans.',
+    badge: 'Build Mat',
+    strength: 4,
+    bestFor: '3× Wood Power',
+  },
+  {
+    id: 'mat:cable',
+    name: 'Steel Cables',
+    category: 'material',
+    price: 15000,
+    description: 'Long braided steel ropes that pull up the road from tall towers.',
+    badge: 'Build Mat',
+    strength: 4,
+    bestFor: '16 m Reach',
+  },
+  {
+    id: 'deck:steel',
+    name: 'Steel Deck',
+    category: 'deck',
+    price: 20000,
+    description: 'Armored steel roadway built to carry 26–34 t semis and cranes.',
+    badge: 'Deck',
+    strength: 5,
+    bestFor: '34 t Trucks',
+  },
+];
+
+export const CAREER_CONTRACTS: CareerContract[] = [
+  {
+    id: 'creek',
+    index: 1,
+    title: 'Creek Crossing',
+    client: 'Pinewood Township',
+    siteSummary: '18 m shallow creek · 1 riverbed pier pad',
+    spacingLabel: 'Single-File',
+    spacingKind: 'single',
+    convoy: [
+      { kind: 'car', delaySec: 0 },
+      { kind: 'pickup', delaySec: 2.2 },
+      { kind: 'car', delaySec: 4.6 },
+      { kind: 'ambulance', delaySec: 7.2 },
+    ],
+    completionBonus: 6800,
+    recommendedDeck: 'timber',
+    defaultStations: 2,
+  },
+  {
+    id: 'river',
+    index: 2,
+    title: 'River Valley',
+    client: 'Valley Transit Dept.',
+    siteSummary: '24 m river crossing · 1 riverbed pier pad',
+    spacingLabel: 'Spaced Convoy',
+    spacingKind: 'single',
+    convoy: [
+      { kind: 'car', delaySec: 0 },
+      { kind: 'pickup', delaySec: 2.0 },
+      { kind: 'ambulance', delaySec: 4.2 },
+      { kind: 'bus', delaySec: 6.8 },
+    ],
+    completionBonus: 11300,
+    recommendedDeck: 'timber',
+    defaultStations: 3,
+  },
+  {
+    id: 'emergency',
+    index: 3,
+    title: 'Rescue Corridor',
+    client: 'Regional Fire Authority',
+    siteSummary: '22 m river · 2 offset riverbed pier pads',
+    spacingLabel: 'Close Convoy',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'ambulance', delaySec: 0 },
+      { kind: 'bus', delaySec: 1.8 },
+      { kind: 'fire-truck', delaySec: 3.8 },
+    ],
+    completionBonus: 15900,
+    recommendedDeck: 'concrete',
+    defaultStations: 4,
+  },
+  {
+    id: 'canyon',
+    index: 4,
+    title: 'Deep Canyon',
+    client: 'Highland Timber Co.',
+    siteSummary: '28 m gorge · NO river piers allowed',
+    spacingLabel: 'Canyon Haul',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'pickup', delaySec: 0 },
+      { kind: 'bus', delaySec: 2.2 },
+      { kind: 'dump-truck', delaySec: 4.8 },
+    ],
+    completionBonus: 24000,
+    recommendedDeck: 'concrete',
+    defaultStations: 6,
+  },
+  {
+    id: 'gorge',
+    index: 5,
+    title: 'Granite Gorge',
+    client: 'Sierra Mining Corp.',
+    siteSummary: '26 m sheer gorge · NO river piers allowed',
+    spacingLabel: 'Twin-Truck Convoy',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 2.0 },
+      { kind: 'dump-truck', delaySec: 4.2 },
+    ],
+    completionBonus: 25500,
+    recommendedDeck: 'concrete',
+    defaultStations: 6,
+  },
+  {
+    id: 'harbor',
+    index: 6,
+    title: 'Harbor Channel',
+    client: 'Port Logistics Board',
+    siteSummary: '26 m shipping channel · NO river piers',
+    spacingLabel: 'Simultaneous Heavy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.6 },
+      { kind: 'mixer', delaySec: 3.4 },
+    ],
+    completionBonus: 29000,
+    recommendedDeck: 'concrete',
+    defaultStations: 6,
+  },
+  {
+    id: 'freight',
+    index: 7,
+    title: 'Heavy Freight',
+    client: 'Continental Rail-Link',
+    siteSummary: '28 m valley · 1 center pier pad',
+    spacingLabel: 'Freight Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.8 },
+      { kind: 'semi', delaySec: 3.8 },
+    ],
+    completionBonus: 31500,
+    recommendedDeck: 'concrete',
+    defaultStations: 8,
+  },
+  {
+    id: 'strait',
+    index: 8,
+    title: 'Coastal Strait',
+    client: 'Maritime Highway Trust',
+    siteSummary: '30 m long-span strait · 1 center pier pad',
+    spacingLabel: 'Long-Span Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.6 },
+      { kind: 'semi', delaySec: 3.6 },
+      { kind: 'semi', delaySec: 6.2 },
+    ],
+    completionBonus: 37500,
+    recommendedDeck: 'concrete',
+    defaultStations: 8,
+  },
+  {
+    id: 'quarry',
+    index: 9,
+    title: 'Quarry Mega Haul',
+    client: 'Apex Aggregates',
+    siteSummary: '24 m industrial pit · 2 riverbed pier pads',
+    spacingLabel: 'Simultaneous Crane',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'crane', delaySec: 3.2 },
+    ],
+    completionBonus: 40000,
+    recommendedDeck: 'concrete',
+    defaultStations: 8,
+  },
+  {
+    id: 'sandbox',
+    index: 10,
+    title: 'Grand Engineering Finale',
+    client: 'National DOT Commission',
+    siteSummary: '28 m flagship span · 3 riverbed pier pads',
+    spacingLabel: 'Full Heavy Fleet',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.4 },
+      { kind: 'mixer', delaySec: 2.8 },
+      { kind: 'semi', delaySec: 4.4 },
+      { kind: 'crane', delaySec: 6.4 },
+    ],
+    completionBonus: 50500,
+    recommendedDeck: 'concrete',
+    defaultStations: 8,
+  },
+];
+
+export function getContractById(id: string): CareerContract {
+  return CAREER_CONTRACTS.find((c) => c.id === id) ?? CAREER_CONTRACTS[0];
+}
+
+export function getContractTolls(contract: CareerContract): number {
+  return contract.convoy.reduce((sum, entry) => sum + VEHICLE_SPECS[entry.kind].toll, 0);
+}
+
+export function getContractPayout(contract: CareerContract): number {
+  return getContractTolls(contract) + contract.completionBonus;
+}
+
+export function getNextContract(id: string): CareerContract | null {
+  const idx = CAREER_CONTRACTS.findIndex((c) => c.id === id);
+  if (idx === -1 || idx >= CAREER_CONTRACTS.length - 1) return null;
+  return CAREER_CONTRACTS[idx + 1];
+}
+
+export function getSimultaneousMultiplier(onBridgeCount: number): number {
+  if (onBridgeCount >= 3) return 2.0;
+  if (onBridgeCount === 2) return 1.5;
+  return 1.0;
+}
+
+export function calcMainCollapseFee(buildCost: number): number {
+  return Math.max(250, Math.round(buildCost * CLEANUP_FEE_RATE));
+}
+
+export function calcBonusMaintenanceBill(buildCost: number): number {
+  return Math.max(600, Math.round(buildCost * BONUS_MAINTENANCE_RATE));
+}
+
+export function getShopItem(id: CareerShopItemId): CareerShopItem | undefined {
+  return CAREER_SHOP_ITEMS.find((it) => it.id === id);
+}
+
+export function getMemberMaterialShopId(id: MemberMaterialId): CareerShopItemId | null {
+  if (id === 'steel') return 'mat:steel';
+  if (id === 'cable') return 'mat:cable';
+  return null;
+}
+
+export function getDeckMaterialShopId(id: DeckMaterialId): CareerShopItemId | null {
+  if (id === 'steel') return 'deck:steel';
+  return null;
+}
+
+export function getTemplateShopId(id: TemplateId): CareerShopItemId | null {
+  switch (id) {
+    case 'pratt':
+    case 'howe':
+    case 'arch':
+    case 'tied-arch':
+    case 'cable-stayed':
+    case 'suspension':
+      return `tpl:${id}`;
+    default:
+      return null;
+  }
+}
+
+export function isMemberMaterialUnlocked(state: CareerState, id: MemberMaterialId): boolean {
+  const shopId = getMemberMaterialShopId(id);
+  return shopId === null || state.unlockedIds.includes(shopId);
+}
+
+export function isDeckMaterialUnlocked(state: CareerState, id: DeckMaterialId): boolean {
+  const shopId = getDeckMaterialShopId(id);
+  return shopId === null || state.unlockedIds.includes(shopId);
+}
+
+export function isTemplateUnlocked(state: CareerState, id: TemplateId): boolean {
+  const shopId = getTemplateShopId(id);
+  return shopId === null || state.unlockedIds.includes(shopId);
+}
+
+export function isContractUnlocked(state: CareerState, contractId: string): boolean {
+  const idx = CAREER_CONTRACTS.findIndex((c) => c.id === contractId);
+  if (idx <= 0) return true;
+  if (state.completedContractIds.includes(contractId)) return true;
+  const prevId = CAREER_CONTRACTS[idx - 1].id;
+  return state.completedContractIds.includes(prevId);
+}
+
+export function canAffordAnyUnlock(state: CareerState): boolean {
+  return CAREER_SHOP_ITEMS.some(
+    (item) => !state.unlockedIds.includes(item.id) && state.cash >= item.price
+  );
+}
+
+export function createInitialCareerState(): CareerState {
+  return {
+    cash: STARTING_CASH,
+    debt: 0,
+    unlockedIds: [],
+    completedContractIds: [],
+    bestProfitByContract: {},
+    totalEarned: 0,
+    totalMaintenancePaid: 0,
+    totalBridgesCollapsed: 0,
+    activeContractId: CAREER_CONTRACTS[0].id,
+    careerSeed: Math.floor(Math.random() * 0xffffffff) >>> 0,
+  };
+}
+
+export function loadCareerState(): CareerState {
+  try {
+    if (typeof localStorage === 'undefined') return createInitialCareerState();
+    const raw = localStorage.getItem(CAREER_STORAGE_KEY);
+    if (!raw) return createInitialCareerState();
+    const parsed = JSON.parse(raw) as Partial<CareerState>;
+    const base = createInitialCareerState();
+    return {
+      cash: typeof parsed.cash === 'number' && Number.isFinite(parsed.cash) ? parsed.cash : base.cash,
+      debt: typeof parsed.debt === 'number' && Number.isFinite(parsed.debt) ? parsed.debt : 0,
+      unlockedIds: Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [],
+      completedContractIds: Array.isArray(parsed.completedContractIds)
+        ? parsed.completedContractIds
+        : [],
+      bestProfitByContract:
+        parsed.bestProfitByContract && typeof parsed.bestProfitByContract === 'object'
+          ? parsed.bestProfitByContract
+          : {},
+      totalEarned: typeof parsed.totalEarned === 'number' ? parsed.totalEarned : 0,
+      totalMaintenancePaid:
+        typeof parsed.totalMaintenancePaid === 'number' ? parsed.totalMaintenancePaid : 0,
+      totalBridgesCollapsed:
+        typeof parsed.totalBridgesCollapsed === 'number' ? parsed.totalBridgesCollapsed : 0,
+      activeContractId:
+        typeof parsed.activeContractId === 'string' &&
+        CAREER_CONTRACTS.some((c) => c.id === parsed.activeContractId)
+          ? parsed.activeContractId
+          : base.activeContractId,
+      careerSeed:
+        typeof parsed.careerSeed === 'number' && Number.isFinite(parsed.careerSeed)
+          ? parsed.careerSeed >>> 0
+          : base.careerSeed,
+    };
+  } catch {
+    return createInitialCareerState();
+  }
+}
+
+export function saveCareerState(state: CareerState): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function resetCareerState(): CareerState {
+  const fresh = createInitialCareerState();
+  saveCareerState(fresh);
+  return fresh;
+}
+
+export function purchaseShopItem(
+  state: CareerState,
+  itemId: CareerShopItemId
+): { state: CareerState; ok: boolean; reason?: string } {
+  if (state.unlockedIds.includes(itemId)) {
+    return { state, ok: false, reason: 'Already unlocked' };
+  }
+  const item = getShopItem(itemId);
+  if (!item) return { state, ok: false, reason: 'Unknown item' };
+  if (state.cash < item.price) {
+    return { state, ok: false, reason: 'Insufficient funds' };
+  }
+  return {
+    ok: true,
+    state: {
+      ...state,
+      cash: state.cash - item.price,
+      unlockedIds: [...state.unlockedIds, itemId],
+    },
+  };
+}
+
+export function settleMainContractPass(
+  state: CareerState,
+  contractId: string,
+  buildCost: number
+): { state: CareerState; payout: number; netProfit: number } {
+  const contract = getContractById(contractId);
+  const payout = getContractPayout(contract);
+  const netProfit = payout - Math.round(buildCost);
+  const prevBest = state.bestProfitByContract[contractId];
+  const bestProfitByContract = {
+    ...state.bestProfitByContract,
+    [contractId]: prevBest === undefined ? netProfit : Math.max(prevBest, netProfit),
+  };
+  const completedContractIds = state.completedContractIds.includes(contractId)
+    ? state.completedContractIds
+    : [...state.completedContractIds, contractId];
+
+  return {
+    payout,
+    netProfit,
+    state: {
+      ...state,
+      cash: state.cash + netProfit,
+      totalEarned: state.totalEarned + Math.max(0, netProfit),
+      completedContractIds,
+      bestProfitByContract,
+    },
+  };
+}
+
+export function settleMainContractCollapse(
+  state: CareerState,
+  buildCost: number
+): { state: CareerState; cleanupFee: number } {
+  const cleanupFee = calcMainCollapseFee(buildCost);
+  return {
+    cleanupFee,
+    state: {
+      ...state,
+      cash: state.cash - cleanupFee,
+      totalMaintenancePaid: state.totalMaintenancePaid + cleanupFee,
+      totalBridgesCollapsed: state.totalBridgesCollapsed + 1,
+    },
+  };
+}
+
+export function settleBonusCashOut(
+  state: CareerState,
+  contractId: string,
+  baseNetProfit: number,
+  bonusPot: number
+): { state: CareerState; totalProfit: number } {
+  const roundedBonus = Math.max(0, Math.round(bonusPot));
+  const totalProfit = baseNetProfit + roundedBonus;
+  const prevBest = state.bestProfitByContract[contractId];
+  const bestProfitByContract = {
+    ...state.bestProfitByContract,
+    [contractId]: prevBest === undefined ? totalProfit : Math.max(prevBest, totalProfit),
+  };
+  return {
+    totalProfit,
+    state: {
+      ...state,
+      cash: state.cash + roundedBonus,
+      totalEarned: state.totalEarned + roundedBonus,
+      bestProfitByContract,
+    },
+  };
+}
+
+export function settleBonusCollapse(
+  state: CareerState,
+  buildCost: number,
+  forfeitedBonus: number
+): { state: CareerState; maintenanceBill: number; forfeitedBonus: number } {
+  const maintenanceBill = calcBonusMaintenanceBill(buildCost);
+  const roundedForfeit = Math.max(0, Math.round(forfeitedBonus));
+  return {
+    maintenanceBill,
+    forfeitedBonus: roundedForfeit,
+    state: {
+      ...state,
+      cash: state.cash - maintenanceBill,
+      totalMaintenancePaid: state.totalMaintenancePaid + maintenanceBill,
+      totalBridgesCollapsed: state.totalBridgesCollapsed + 1,
+    },
+  };
+}
+
+export function takeEmergencyLoan(state: CareerState): CareerState {
+  return {
+    ...state,
+    cash: state.cash + EMERGENCY_LOAN_AMOUNT,
+    debt: state.debt + EMERGENCY_LOAN_AMOUNT,
+  };
+}
+
+export function summarizeFleet(convoy: ConvoyEntry[]): { kind: VehicleKind; count: number }[] {
+  const counts = new Map<VehicleKind, number>();
+  for (const entry of convoy) {
+    counts.set(entry.kind, (counts.get(entry.kind) ?? 0) + 1);
+  }
+  return Array.from(counts.entries()).map(([kind, count]) => ({ kind, count }));
+}
+
+export const BONUS_TOLL_SCALE = 0.45;
+export const BONUS_CONVOY_TIERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+export type BonusUsageByTier = Record<number, VehicleKind[]>;
+
+export function createEmptyBonusUsage(): BonusUsageByTier {
+  return { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [], 8: [], 9: [] };
+}
+
+export function getConvoySizeMultiplier(tier: number): number {
+  return 1 + Math.max(0, tier - 1) * 0.25;
+}
+
+export function getBonusVehicleToll(kind: VehicleKind, tier: number): number {
+  return Math.round(VEHICLE_SPECS[kind].toll * BONUS_TOLL_SCALE * getConvoySizeMultiplier(tier));
+}
+
+export function isVehicleUsedInTier(
+  usage: BonusUsageByTier,
+  tier: number,
+  kind: VehicleKind
+): boolean {
+  return (usage[tier] ?? []).includes(kind);
+}
+
+export function getAvailableCountForTier(
+  usage: BonusUsageByTier,
+  tier: number,
+  totalVehicles = 9
+): number {
+  return Math.max(0, totalVehicles - (usage[tier]?.length ?? 0));
+}
+
+export function isBonusTierPlayable(
+  usage: BonusUsageByTier,
+  tier: number,
+  totalVehicles = 9
+): boolean {
+  return getAvailableCountForTier(usage, tier, totalVehicles) >= tier;
+}
+
+export function recordBonusConvoyUsage(
+  usage: BonusUsageByTier,
+  tier: number,
+  kinds: VehicleKind[]
+): BonusUsageByTier {
+  const existing = usage[tier] ?? [];
+  if (kinds.length !== tier) return usage;
+  const seen = new Set<VehicleKind>(existing);
+  for (const k of kinds) {
+    if (seen.has(k)) return usage;
+    seen.add(k);
+  }
+  return {
+    ...usage,
+    [tier]: [...existing, ...kinds],
+  };
+}
+
+export function calcBonusConvoyReward(kinds: VehicleKind[], tier: number): number {
+  return kinds.reduce((sum, k) => sum + getBonusVehicleToll(k, tier), 0);
+}
+
+export function markLighterSoloVehiclesCleared(
+  usage: BonusUsageByTier,
+  crossedKind: VehicleKind
+): BonusUsageByTier {
+  const crossedMass = VEHICLE_SPECS[crossedKind].mass;
+  const existing = new Set<VehicleKind>(usage[1] ?? []);
+  let changed = false;
+  for (const spec of VEHICLE_LIST) {
+    if (spec.mass <= crossedMass && !existing.has(spec.kind)) {
+      existing.add(spec.kind);
+      changed = true;
+    }
+  }
+  if (!changed) return usage;
+  return { ...usage, 1: Array.from(existing) };
+}
+
+export function createInitialBonusUsageForContract(contract: CareerContract): BonusUsageByTier {
+  let usage = createEmptyBonusUsage();
+  for (const entry of contract.convoy) {
+    usage = markLighterSoloVehiclesCleared(usage, entry.kind);
+  }
+  return usage;
+}
+
+function hashString(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Generates a deterministic, tier-balanced procedural variation of a contract
+ * (span, depth, water level, anchor offsets, and fleet rhythm) without mutating
+ * base CAREER_CONTRACTS or BRIDGE_LEVELS.
+ */
+export function resolveProceduralContract(
+  contractId: string,
+  seed: number
+): { contract: CareerContract; levelOverride: Partial<BridgeLevel> } {
+  const baseContract = getContractById(contractId);
+  const baseLevel = getLevelById(contractId);
+  const rng = mulberry32(((seed >>> 0) ^ hashString(contractId)) >>> 0);
+
+  // Span ±2 m (even integer, clamped [16, 32])
+  const spanDelta = (Math.floor(rng() * 3) - 1) * 2;
+  const span = Math.max(16, Math.min(32, baseLevel.span + spanDelta));
+  const halfSpan = span * 0.5;
+  const oldHalfSpan = baseLevel.span * 0.5;
+
+  // Canyon depth ±0.6 m, proportional water line
+  const depthDelta = (rng() * 2 - 1) * 0.6;
+  const canyonDepth = Math.round(Math.max(4.6, Math.min(9.5, baseLevel.canyonDepth + depthDelta)) * 10) / 10;
+  const waterY = Math.round(Math.min(-3.2, -canyonDepth + 1.4) * 10) / 10;
+
+  // Rebuild cliff anchors to fit new halfSpan & shift riverbed pier pads slightly
+  const origPiers = baseLevel.anchors.filter((a) => a.kind === 'riverbed');
+  const anchors = baseLevel.anchors.map((a) => {
+    if (a.kind === 'cliff') {
+      const sign = a.x < 0 ? -1 : 1;
+      const inland = Math.abs(a.x) - oldHalfSpan;
+      const newX = Math.round(sign * (halfSpan + inland) * 2) / 2;
+      const ratio = a.y < -0.5 ? Math.max(0.35, Math.min(0.95, Math.abs(a.y) / baseLevel.canyonDepth)) : 0;
+      const newY = a.y < -0.5 ? Math.round(-canyonDepth * ratio * 10) / 10 : a.y;
+      return { ...a, x: newX, y: newY };
+    }
+    // Riverbed pier pad
+    let newX = a.x;
+    if (origPiers.length === 1) {
+      const offset = (rng() < 0.5 ? -1 : 1) * (1.0 + rng() * 1.5);
+      newX = Math.round(offset * 2) / 2;
+    } else {
+      const jitter = (rng() * 2 - 1) * 1.25;
+      newX = Math.max(-halfSpan + 4.5, Math.min(halfSpan - 4.5, Math.round((a.x + jitter) * 2) / 2));
+    }
+    return { ...a, x: newX, y: Math.round((-canyonDepth + 0.9) * 10) / 10 };
+  });
+
+  // Vary fleet picks within the contract's weight tier while keeping peak mass class
+  const maxBaseMass = Math.max(...baseContract.convoy.map((c) => VEHICLE_SPECS[c.kind].mass));
+  const tierPool = VEHICLE_LIST.filter((v) => v.mass <= maxBaseMass).map((v) => v.kind);
+  const peakKind = baseContract.convoy.reduce((best, c) =>
+    VEHICLE_SPECS[c.kind].mass > VEHICLE_SPECS[best].mass ? c.kind : best
+  , baseContract.convoy[0].kind);
+
+  const convoy: ConvoyEntry[] = baseContract.convoy.map((entry, idx) => {
+    const isPeakSlot = entry.kind === peakKind && idx === baseContract.convoy.length - 1;
+    let kind: VehicleKind = entry.kind;
+    if (!isPeakSlot && tierPool.length > 1 && rng() < 0.45) {
+      kind = tierPool[Math.floor(rng() * tierPool.length)];
+    }
+    const delaySec =
+      idx === 0
+        ? 0
+        : Math.round(Math.max(1.2, entry.delaySec + (rng() * 2 - 1) * 0.35) * 10) / 10;
+    return { kind, delaySec };
+  });
+
+  const pierText =
+    origPiers.length === 0
+      ? 'NO river piers'
+      : origPiers.length === 1
+      ? '1 pier pad'
+      : `${origPiers.length} pier pads`;
+  const siteSummary = `${span} m span · ${pierText}`;
+
+  return {
+    contract: {
+      ...baseContract,
+      siteSummary,
+      convoy,
+    },
+    levelOverride: {
+      span,
+      canyonDepth,
+      waterY,
+      anchors,
+    },
+  };
+}
