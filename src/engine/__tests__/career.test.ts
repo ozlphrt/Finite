@@ -4,12 +4,13 @@ import { VEHICLE_SPECS } from '../bridgeMaterials';
 import { BridgeWorld } from '../bridgeWorld';
 import {
   BONUS_TOLL_SCALE,
+  buildBonusRoundCoaching,
   calcBonusConvoyReward,
   calcBonusMaintenanceBill,
   calcMainCollapseFee,
   CAREER_CONTRACTS,
   CAREER_SHOP_ITEMS,
-  computeOptimalConvoyHint,
+  computeMaxScorePacking,
   computeOptimalConvoyPartition,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
@@ -617,16 +618,29 @@ describe('Engineering Career Economy & Progression', () => {
     expect(quads8.peakKg).toBe(48200);
     expect(quads8.spreadKg).toBe(200);
 
-    // Single 4x quad pick (sub-optimal) suggests lightest 4x combo (18.2 t) & next lightest from remaining
-    const singleHint = computeOptimalConvoyHint(4, [['car', 'pickup', 'ambulance', 'fire-truck']], 17500)!;
-    expect(singleHint.mode).toBe('single');
-    expect(singleHint.isOptimal).toBe(false);
-    expect(singleHint.suggestedPeakKg).toBe(18200);
-    expect(singleHint.nextLightestKg).toBe(9000 + 16000 + 22000 + 26000);
+    // Max-score disjoint convoy packing & post-round coaching
+    const pack2 = computeMaxScorePacking(2, 17500);
+    expect(pack2.groups.length).toBe(3);
+    expect(pack2.groups.every((g) => g.totalKg <= 17500)).toBe(true);
+    const pack3 = computeMaxScorePacking(3, 25000);
+    expect(pack3.groups.length).toBe(2);
+    expect(pack3.groups.every((g) => g.totalKg <= 25000)).toBe(true);
 
-    // With higher Max Passed (40 t), bestValueSingle finds a higher-paying combo <= 40 t
-    const valueHint = computeOptimalConvoyHint(4, [['car', 'pickup', 'ambulance', 'bus']], 40000)!;
-    expect(valueHint.bestValueSingle).toBeDefined();
-    expect(valueHint.bestValueSingle!.totalKg).toBeLessThanOrEqual(40000);
+    // Naive 2x selections leave money on the table -> coaching reports missedReward > 0
+    const reports = buildBonusRoundCoaching(
+      { 2: [['bus', 'car'], ['ambulance', 'pickup']] },
+      17500
+    );
+    expect(reports.length).toBe(1);
+    expect(reports[0].missedReward).toBeGreaterThan(0);
+    expect(reports[0].message).toContain('could have earned');
+    expect(reports[0].optimalGroups.length).toBe(3);
+
+    // Exact optimal selections -> missedReward === 0
+    const optReports = buildBonusRoundCoaching(
+      { 2: pack2.groups.map((g) => g.vehicles) },
+      17500
+    );
+    expect(optReports[0].missedReward).toBe(0);
   });
 });

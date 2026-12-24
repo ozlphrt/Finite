@@ -2902,126 +2902,117 @@ body,
   flex-shrink: 0;
 }
 
-/* Post-Selection Optimal Convoy Review & Puzzle Hint */
-.puzzle-review-card,
-.puzzle-hint-box {
+/* Post-Round Score-Maximizing Coaching Cards (Cash Out & Bonus Collapse modals) */
+.career-modal.wide-coach {
+  width: min(640px, calc(100vw - 24px));
+}
+
+.coach-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.coach-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 10px;
-  border-radius: 11px;
-  background: rgba(15, 23, 38, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
-.puzzle-review-head {
+.coach-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.puzzle-review-title {
-  font-size: 11px;
+.coach-head strong {
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: #f8fafc;
+  letter-spacing: 0.02em;
 }
 
-.puzzle-verdict {
+.coach-badge {
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
 }
 
-.puzzle-verdict.ok {
+.coach-badge.missed {
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.coach-badge.ok {
   background: rgba(16, 185, 129, 0.18);
   border: 1px solid rgba(52, 211, 153, 0.45);
   color: #6ee7b7;
 }
 
-.puzzle-verdict.hint {
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(251, 191, 36, 0.42);
-  color: #fde68a;
+.coach-msg {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(226, 232, 240, 0.88);
 }
 
-.puzzle-next-pill {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: rgba(226, 232, 240, 0.8);
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  padding: 2px 8px;
-  border-radius: 999px;
-}
-
-.puzzle-review-grid {
+.coach-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 8px;
 }
 
-.puzzle-review-col {
+.coach-col {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.puzzle-review-col-title {
+.coach-col-head {
   font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: rgba(226, 232, 240, 0.65);
 }
 
-.puzzle-group-row {
+.coach-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 6px;
   padding: 4px 7px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
-.puzzle-group-row.peak {
-  border-color: rgba(251, 191, 36, 0.42);
-  background: rgba(245, 158, 11, 0.10);
-}
-
-.puzzle-group-row.bestval {
-  border-color: rgba(52, 211, 153, 0.36);
+.coach-row.best {
+  border-color: rgba(52, 211, 153, 0.34);
   background: rgba(16, 185, 129, 0.08);
 }
 
-.puzzle-group-idx {
-  font-size: 10px;
-  font-weight: 800;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: rgba(226, 232, 240, 0.7);
-  flex-shrink: 0;
-}
-
-.puzzle-group-vehs {
+.coach-row-vehs {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  flex: 1;
   min-width: 0;
   flex-wrap: wrap;
 }
 
-.puzzle-group-ton {
-  font-size: 11px;
-  font-weight: 800;
+.coach-row-meta {
+  font-size: 10.5px;
+  font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #f8fafc;
   white-space: nowrap;

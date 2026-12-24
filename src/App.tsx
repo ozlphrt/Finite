@@ -33,11 +33,11 @@ import { DemoTour, unlockDemoAudio, type DemoScene } from './components/DemoTour
 import {
   BONUS_CONVOY_TIERS,
   BONUS_TOLL_SCALE,
+  buildBonusRoundCoaching,
   calcBonusConvoyReward,
   calcBonusMaintenanceBill,
   calcMainCollapseFee,
   CAREER_SHOP_ITEMS,
-  computeOptimalConvoyHint,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
   EMERGENCY_LOAN_AMOUNT,
@@ -53,7 +53,6 @@ import {
   getNextContract,
   getShopItem,
   getTemplateShopId,
-  getTierGroupLabel,
   isBonusTierPlayable,
   isDeckMaterialUnlocked,
   isMemberMaterialUnlocked,
@@ -108,9 +107,9 @@ type SettlementModalState =
       baseNetProfit: number;
       forfeitedBonus: number;
       maintenanceBill: number;
-      tier?: number;
-      userGroups?: VehicleKind[][];
-      maxPassedAtCollapseKg?: number;
+      historyByTier: Record<number, VehicleKind[][]>;
+      failedTier: number;
+      maxPassedKg: number;
     }
   | {
       kind: 'cash-out';
@@ -118,6 +117,8 @@ type SettlementModalState =
       baseNetProfit: number;
       bonusEarned: number;
       totalProfit: number;
+      historyByTier: Record<number, VehicleKind[][]>;
+      maxPassedKg: number;
     };
 
 function formatCash(amount: number): string {
@@ -486,9 +487,9 @@ export default function App() {
               baseNetProfit: baseProfit,
               forfeitedBonus: res.forfeitedBonus,
               maintenanceBill: res.maintenanceBill,
-              tier: bonusTierRef.current,
-              userGroups: bonusHistoryRef.current[bonusTierRef.current] ?? [],
-              maxPassedAtCollapseKg: maxPassedLoadRef.current,
+              historyByTier: { ...bonusHistoryRef.current },
+              failedTier: bonusTierRef.current,
+              maxPassedKg: maxPassedLoadRef.current,
             });
           } else {
             const res = settleMainContractCollapse(careerRef.current, costAtCollapse);
@@ -1078,8 +1079,7 @@ export default function App() {
       [bonusTier]: [...(prev[bonusTier] ?? []), launched],
     }));
     setStagedBonusVehicles([]);
-    // Stay on bonusTier >= 2 when completed so the user sees the optimal comparison card
-    if (bonusTier < 2 && !isBonusTierPlayable(nextUsage, bonusTier)) {
+    if (!isBonusTierPlayable(nextUsage, bonusTier)) {
       const nextPlayable = BONUS_CONVOY_TIERS.find((t) => isBonusTierPlayable(nextUsage, t));
       if (nextPlayable) setBonusTier(nextPlayable);
     }
@@ -1093,6 +1093,8 @@ export default function App() {
     const contractId = world.level.id;
     const res = settleBonusCashOut(careerRef.current, contractId, contractBaseNetProfit, bonusEarned);
     setCareer(res.state);
+    const historySnapshot = { ...bonusHistoryRef.current };
+    const maxPassedSnapshot = maxPassedLoadRef.current;
     setBonusPhaseActive(false);
     setBonusUsage(createEmptyBonusUsage());
     setBonusTier(1);
@@ -1105,6 +1107,8 @@ export default function App() {
       baseNetProfit: contractBaseNetProfit,
       bonusEarned,
       totalProfit: res.totalProfit,
+      historyByTier: historySnapshot,
+      maxPassedKg: maxPassedSnapshot,
     });
     setTelemetry(world.getTelemetry(telemetry.fps));
   };
@@ -1911,203 +1915,107 @@ export default function App() {
                 <strong>2×, 3×…</strong> above to reuse every vehicle in convoys!
               </span>
             </div>
-          ) : (() => {
-            const tierPlayable = isBonusTierPlayable(bonusUsage, bonusTier);
-            const tierHistory = bonusHistoryByTier[bonusTier] ?? [];
-            const hint =
-              tierHistory.length >= 1
-                ? computeOptimalConvoyHint(bonusTier, tierHistory, maxPassedLoadKg)
-                : null;
-            const nextPlayableTier = !tierPlayable
-              ? BONUS_CONVOY_TIERS.find((t) => t !== bonusTier && isBonusTierPlayable(bonusUsage, t))
-              : undefined;
-            return (
-              <>
-                {tierPlayable && (
-                  <div className="bonus-staging-bar">
-                    <div className="staging-slots">
-                      {Array.from({ length: bonusTier }).map((_, idx) => {
-                        const pickedKind = stagedBonusVehicles[idx];
-                        if (pickedKind) {
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              className="staging-slot filled"
-                              onClick={() =>
-                                setStagedBonusVehicles((prev) => prev.filter((k) => k !== pickedKind))
-                              }
-                              title={`Remove ${VEHICLE_SPECS[pickedKind].name} (${VEHICLE_SPECS[pickedKind].tonnageLabel})`}
-                            >
-                              <VehiclePictogram kind={pickedKind} maxWidth={26} maxHeight={12} />
-                              <em className="slot-ton">{VEHICLE_SPECS[pickedKind].tonnageLabel}</em>
-                            </button>
-                          );
-                        }
-                        return (
-                          <span key={idx} className="staging-slot empty">
-                            +{idx + 1}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="staging-actions">
-                      <div
-                        className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
-                        data-demo="staging-load"
-                        style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
-                        aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
-                      >
-                        <div className="staging-max-ref">
-                          <span className="staging-load-label">Max Passed</span>
-                          <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
-                        </div>
-                        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
-                          <path
-                            d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"
-                            fill="none"
-                            stroke={displayLoadTier.color}
-                            strokeWidth="1.7"
-                            strokeLinecap="round"
-                          />
-                          <path
-                            d="M3.6 5.4 L12.4 5.4 L14 13.6 L2 13.6 Z"
-                            fill={displayLoadTier.color}
-                          />
-                        </svg>
-                        <div className="staging-load-meta">
-                          <span className="staging-load-label">
-                            {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
-                            {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
-                            {displayLoadKg > 0 && (
-                              <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
-                                {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
-                              </span>
-                            )}
-                          </span>
-                          <strong className="staging-load-val" style={{ color: displayLoadKg > 0 ? displayLoadTier.color : '#94a3b8' }}>
-                            {displayLoadLabel}
-                          </strong>
-                        </div>
-                        <span className="veh-tier-bars" aria-hidden="true">
-                          {[1, 2, 3, 4].map((b) => (
-                            <i
-                              key={b}
-                              style={{
-                                height: 5 + b * 3,
-                                backgroundColor: b <= displayLoadTier.bars ? displayLoadTier.color : 'rgba(148, 163, 184, 0.24)',
-                              }}
-                            />
-                          ))}
-                        </span>
-                      </div>
-                      {stagedBonusVehicles.length > 0 && (
-                        <button
-                          type="button"
-                          className="mini-link-btn"
-                          onClick={() => setStagedBonusVehicles([])}
-                        >
-                          Clear
-                        </button>
-                      )}
+          ) : (
+            <div className="bonus-staging-bar">
+              <div className="staging-slots">
+                {Array.from({ length: bonusTier }).map((_, idx) => {
+                  const pickedKind = stagedBonusVehicles[idx];
+                  if (pickedKind) {
+                    return (
                       <button
+                        key={idx}
                         type="button"
-                        className="bonus-launch-btn"
-                        data-demo="send-convoy"
-                        disabled={stagedBonusVehicles.length !== bonusTier}
-                        onClick={handleLaunchStagedConvoy}
+                        className="staging-slot filled"
+                        onClick={() =>
+                          setStagedBonusVehicles((prev) => prev.filter((k) => k !== pickedKind))
+                        }
+                        title={`Remove ${VEHICLE_SPECS[pickedKind].name} (${VEHICLE_SPECS[pickedKind].tonnageLabel})`}
                       >
-                        {stagedBonusVehicles.length === bonusTier
-                          ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
-                          : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
+                        <VehiclePictogram kind={pickedKind} maxWidth={26} maxHeight={12} />
+                        <em className="slot-ton">{VEHICLE_SPECS[pickedKind].tonnageLabel}</em>
                       </button>
-                    </div>
+                    );
+                  }
+                  return (
+                    <span key={idx} className="staging-slot empty">
+                      +{idx + 1}
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="staging-actions">
+                <div
+                  className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
+                  data-demo="staging-load"
+                  style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
+                  aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
+                >
+                  <div className="staging-max-ref">
+                    <span className="staging-load-label">Max Passed</span>
+                    <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
                   </div>
-                )}
-
-                {hint && (
-                  <div className="puzzle-review-card" role="region" aria-label="Optimal convoy puzzle review">
-                    <div className="puzzle-review-head">
-                      <span className="puzzle-review-title">
-                        {!tierPlayable
-                          ? `★ ${bonusTier}× ${getTierGroupLabel(bonusTier)} Complete`
-                          : `Puzzle Hint · ${bonusTier}× ${getTierGroupLabel(bonusTier)}`}
-                      </span>
-                      <span className={`puzzle-verdict ${hint.isOptimal ? 'ok' : 'hint'}`}>
-                        {hint.isOptimal
-                          ? `✓ Optimal · Peak ${formatLoadTons(hint.userPeakKg)}`
-                          : `Peak ${formatLoadTons(hint.userPeakKg)} · Optimal ${formatLoadTons(hint.suggestedPeakKg)}${
-                              hint.userPeakKg > hint.suggestedPeakKg
-                                ? ` (-${formatLoadTons(hint.userPeakKg - hint.suggestedPeakKg)})`
-                                : ''
-                            }`}
-                      </span>
-                      {tierPlayable && hint.nextLightestKg !== null && (
-                        <span className="puzzle-next-pill">
-                          Next lightest {bonusTier}×: {formatLoadTons(hint.nextLightestKg)}
+                  <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+                    <path
+                      d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"
+                      fill="none"
+                      stroke={displayLoadTier.color}
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M3.6 5.4 L12.4 5.4 L14 13.6 L2 13.6 Z"
+                      fill={displayLoadTier.color}
+                    />
+                  </svg>
+                  <div className="staging-load-meta">
+                    <span className="staging-load-label">
+                      {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
+                      {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
+                      {displayLoadKg > 0 && (
+                        <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
+                          {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
                         </span>
                       )}
-                      {!tierPlayable && nextPlayableTier && (
-                        <button
-                          type="button"
-                          className="glass-btn demo-ctrl-btn"
-                          onClick={() => handleSelectBonusTier(nextPlayableTier)}
-                        >
-                          Next Tier ({nextPlayableTier}×) →
-                        </button>
-                      )}
-                    </div>
-                    <div className="puzzle-review-grid">
-                      <div className="puzzle-review-col">
-                        <span className="puzzle-review-col-title">Your Selections</span>
-                        {hint.userGroups.map((grp, idx) => (
-                          <div
-                            key={idx}
-                            className={`puzzle-group-row ${grp.totalKg === hint.userPeakKg && !hint.isOptimal ? 'peak' : ''}`}
-                          >
-                            <span className="puzzle-group-idx">#{idx + 1}</span>
-                            <span className="puzzle-group-vehs">
-                              {grp.vehicles.map((k) => (
-                                <VehiclePictogram key={k} kind={k} maxWidth={24} maxHeight={11} />
-                              ))}
-                            </span>
-                            <strong className="puzzle-group-ton">{formatLoadTons(grp.totalKg)}</strong>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="puzzle-review-col">
-                        <span className="puzzle-review-col-title">{hint.suggestedLabel}</span>
-                        {hint.suggestedGroups.map((grp, idx) => (
-                          <div key={idx} className="puzzle-group-row">
-                            <span className="puzzle-group-idx">#{idx + 1}</span>
-                            <span className="puzzle-group-vehs">
-                              {grp.vehicles.map((k) => (
-                                <VehiclePictogram key={k} kind={k} maxWidth={24} maxHeight={11} />
-                              ))}
-                            </span>
-                            <strong className="puzzle-group-ton">{formatLoadTons(grp.totalKg)}</strong>
-                          </div>
-                        ))}
-                        {hint.bestValueSingle && (
-                          <div className="puzzle-group-row bestval">
-                            <span className="puzzle-group-idx">≤{formatLoadTons(maxPassedLoadKg)}</span>
-                            <span className="puzzle-group-vehs">
-                              {hint.bestValueSingle.vehicles.map((k) => (
-                                <VehiclePictogram key={k} kind={k} maxWidth={24} maxHeight={11} />
-                              ))}
-                            </span>
-                            <strong className="puzzle-group-ton">
-                              {formatLoadTons(hint.bestValueSingle.totalKg)} · +${hint.bestValueSingle.reward.toLocaleString()}
-                            </strong>
-                          </div>
-                        )}
-                      </div>
-                    </div>
+                    </span>
+                    <strong className="staging-load-val" style={{ color: displayLoadKg > 0 ? displayLoadTier.color : '#94a3b8' }}>
+                      {displayLoadLabel}
+                    </strong>
                   </div>
+                  <span className="veh-tier-bars" aria-hidden="true">
+                    {[1, 2, 3, 4].map((b) => (
+                      <i
+                        key={b}
+                        style={{
+                          height: 5 + b * 3,
+                          backgroundColor: b <= displayLoadTier.bars ? displayLoadTier.color : 'rgba(148, 163, 184, 0.24)',
+                        }}
+                      />
+                    ))}
+                  </span>
+                </div>
+                {stagedBonusVehicles.length > 0 && (
+                  <button
+                    type="button"
+                    className="mini-link-btn"
+                    onClick={() => setStagedBonusVehicles([])}
+                  >
+                    Clear
+                  </button>
                 )}
-              </>
-            );
-          })()}
+                <button
+                  type="button"
+                  className="bonus-launch-btn"
+                  data-demo="send-convoy"
+                  disabled={stagedBonusVehicles.length !== bonusTier}
+                  onClick={handleLaunchStagedConvoy}
+                >
+                  {stagedBonusVehicles.length === bonusTier
+                    ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
+                    : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="bonus-vehicle-row" data-demo="bonus-vehicle-row">
             {VEHICLE_LIST.map((v) => {
@@ -2520,10 +2428,21 @@ export default function App() {
         </>
       )}
 
-      {gameMode === 'career' && settlementModal?.kind === 'bonus-collapse' && (
+      {gameMode === 'career' && settlementModal?.kind === 'bonus-collapse' && (() => {
+        const coachingReports = buildBonusRoundCoaching(
+          settlementModal.historyByTier,
+          settlementModal.maxPassedKg,
+          settlementModal.failedTier
+        ).slice(0, 2);
+        return (
         <>
           <div className="modal-scrim" aria-hidden="true" />
-          <div className="career-modal glass" role="dialog" aria-modal="true" aria-labelledby="bonus-collapse-title">
+          <div
+            className={`career-modal glass ${coachingReports.length > 0 ? 'wide-coach' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bonus-collapse-title"
+          >
             <div className="collapse-modal-head">
               <span className="collapse-pill">✕ Bonus Run Collapse</span>
             </div>
@@ -2554,40 +2473,61 @@ export default function App() {
                 <strong style={{ color: '#7dd3fc' }}>{formatCash(career.cash)}</strong>
               </div>
             </div>
-            {settlementModal.tier &&
-              settlementModal.tier >= 2 &&
-              (settlementModal.userGroups?.length ?? 0) >= 1 &&
-              (() => {
-                const collapseHint = computeOptimalConvoyHint(
-                  settlementModal.tier!,
-                  settlementModal.userGroups!,
-                  settlementModal.maxPassedAtCollapseKg ?? 0
-                );
-                if (!collapseHint) return null;
-                return (
-                  <div className="puzzle-hint-box">
-                    <div className="puzzle-review-head">
-                      <span className="puzzle-review-title">{collapseHint.suggestedLabel}</span>
-                      <span className={`puzzle-verdict ${collapseHint.isOptimal ? 'ok' : 'hint'}`}>
-                        Failed Peak {formatLoadTons(collapseHint.userPeakKg)} · Optimal {formatLoadTons(collapseHint.suggestedPeakKg)}
+            {coachingReports.length > 0 && (
+              <div className="coach-section" aria-label="Score coaching">
+                {coachingReports.map((rep) => (
+                  <div key={rep.tier} className="coach-card">
+                    <div className="coach-head">
+                      <strong>Coach · {rep.tier}× {rep.tierLabel}</strong>
+                      <span className={`coach-badge ${rep.missedReward > 0 ? 'missed' : 'ok'}`}>
+                        {rep.missedReward > 0
+                          ? `+$${rep.missedReward.toLocaleString()} more possible`
+                          : '✓ Max Score'}
                       </span>
                     </div>
-                    <div className="puzzle-review-col">
-                      {collapseHint.suggestedGroups.map((grp, idx) => (
-                        <div key={idx} className="puzzle-group-row">
-                          <span className="puzzle-group-idx">#{idx + 1}</span>
-                          <span className="puzzle-group-vehs">
-                            {grp.vehicles.map((k) => (
-                              <VehiclePictogram key={k} kind={k} maxWidth={26} maxHeight={12} />
-                            ))}
+                    <p className="coach-msg">{rep.message}</p>
+                    {rep.optimalGroups.length > 0 && (
+                      <div className="coach-grid">
+                        <div className="coach-col">
+                          <span className="coach-col-head">
+                            Your Picks · +${rep.userReward.toLocaleString()}
                           </span>
-                          <strong className="puzzle-group-ton">{formatLoadTons(grp.totalKg)}</strong>
+                          {rep.userGroups.map((g, i) => (
+                            <div key={i} className="coach-row">
+                              <span className="coach-row-vehs">
+                                {g.vehicles.map((k) => (
+                                  <VehiclePictogram key={k} kind={k} maxWidth={22} maxHeight={10} />
+                                ))}
+                              </span>
+                              <span className="coach-row-meta">
+                                {formatLoadTons(g.totalKg)} · +${g.reward.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
                         </div>
-                      ))}
-                    </div>
+                        <div className="coach-col">
+                          <span className="coach-col-head">
+                            Higher-Score Plan · +${rep.optimalReward.toLocaleString()}
+                          </span>
+                          {rep.optimalGroups.map((g, i) => (
+                            <div key={i} className="coach-row best">
+                              <span className="coach-row-vehs">
+                                {g.vehicles.map((k) => (
+                                  <VehiclePictogram key={k} kind={k} maxWidth={22} maxHeight={10} />
+                                ))}
+                              </span>
+                              <span className="coach-row-meta">
+                                {formatLoadTons(g.totalKg)} · +${g.reward.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
-                );
-              })()}
+                ))}
+              </div>
+            )}
             {career.cash < EMERGENCY_LOAN_THRESHOLD && (
               <button type="button" className="action-btn loan-btn" style={{ width: '100%' }} onClick={handleTakeEmergencyLoan}>
                 Take +${EMERGENCY_LOAN_AMOUNT.toLocaleString()} Emergency Bank Loan
@@ -2613,12 +2553,23 @@ export default function App() {
             </div>
           </div>
         </>
-      )}
+        );
+      })()}
 
-      {gameMode === 'career' && settlementModal?.kind === 'cash-out' && (
+      {gameMode === 'career' && settlementModal?.kind === 'cash-out' && (() => {
+        const coachingReports = buildBonusRoundCoaching(
+          settlementModal.historyByTier,
+          settlementModal.maxPassedKg
+        ).slice(0, 2);
+        return (
         <>
           <div className="modal-scrim" aria-hidden="true" />
-          <div className="career-modal glass" role="dialog" aria-modal="true" aria-labelledby="cashout-title">
+          <div
+            className={`career-modal glass ${coachingReports.length > 0 ? 'wide-coach' : ''}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cashout-title"
+          >
             <div className="collapse-modal-head">
               <span className="outcome-pill passed">✓ Contract Complete</span>
             </div>
@@ -2660,6 +2611,63 @@ export default function App() {
                 <strong style={{ color: '#7dd3fc' }}>{formatCash(career.cash)}</strong>
               </div>
             </div>
+            {coachingReports.length > 0 && (
+              <div className="coach-section" aria-label="Score coaching">
+                {coachingReports.map((rep) => (
+                  <div key={rep.tier} className="coach-card">
+                    <div className="coach-head">
+                      <strong>Coach · {rep.tier}× {rep.tierLabel}</strong>
+                      <span className={`coach-badge ${rep.missedReward > 0 ? 'missed' : 'ok'}`}>
+                        {rep.missedReward > 0
+                          ? `+$${rep.missedReward.toLocaleString()} more possible`
+                          : '✓ Max Score'}
+                      </span>
+                    </div>
+                    <p className="coach-msg">{rep.message}</p>
+                    {rep.optimalGroups.length > 0 && (
+                      <div className="coach-grid">
+                        {rep.userGroups.length > 0 && (
+                          <div className="coach-col">
+                            <span className="coach-col-head">
+                              Your Picks · +${rep.userReward.toLocaleString()}
+                            </span>
+                            {rep.userGroups.map((g, i) => (
+                              <div key={i} className="coach-row">
+                                <span className="coach-row-vehs">
+                                  {g.vehicles.map((k) => (
+                                    <VehiclePictogram key={k} kind={k} maxWidth={22} maxHeight={10} />
+                                  ))}
+                                </span>
+                                <span className="coach-row-meta">
+                                  {formatLoadTons(g.totalKg)} · +${g.reward.toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="coach-col">
+                          <span className="coach-col-head">
+                            Higher-Score Plan · +${rep.optimalReward.toLocaleString()}
+                          </span>
+                          {rep.optimalGroups.map((g, i) => (
+                            <div key={i} className="coach-row best">
+                              <span className="coach-row-vehs">
+                                {g.vehicles.map((k) => (
+                                  <VehiclePictogram key={k} kind={k} maxWidth={22} maxHeight={10} />
+                                ))}
+                              </span>
+                              <span className="coach-row-meta">
+                                {formatLoadTons(g.totalKg)} · +${g.reward.toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="collapse-actions">
               {nextContract && (
                 <button
@@ -2688,7 +2696,8 @@ export default function App() {
             </div>
           </div>
         </>
-      )}
+        );
+      })()}
 
       {/* Sandbox Collapse Objective Modal pointing to right-panel reinforcement controls */}
       {gameMode === 'sandbox' && collapseModalOpen && (
