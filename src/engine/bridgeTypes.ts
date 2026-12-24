@@ -156,6 +156,8 @@ export interface ConvoyEntry {
   delaySec: number;
 }
 
+export type ClearanceZone = 'none' | 'under-only' | 'above-only';
+
 export interface BridgeLevel {
   id: string;
   name: string;
@@ -168,6 +170,8 @@ export interface BridgeLevel {
   defaultDeckMaterial: DeckMaterialId;
   defaultTemplate: TemplateId;
   defaultMemberMaterial?: MemberMaterialId;
+  clearanceZone?: ClearanceZone;
+  clearanceLabel?: string;
   convoy: ConvoyEntry[];
   anchors: LevelAnchorDef[];
   stationCount: number; // number of deck attachment intervals (stations = stationCount + 1)

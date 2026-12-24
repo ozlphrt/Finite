@@ -819,4 +819,105 @@ describe('Engineering Career Economy & Progression', () => {
     expect(pot4!.groups.length).toBe(2);
     expect(pot4!.peakKg).toBe(48200);
   });
+
+  it('builds an authentic Welcome suspension bridge with zero riverbed piers that survives Semi and Crane', () => {
+    const world = new BridgeWorld('strait', 'high');
+    world.loadWelcomeShowcase();
+
+    // Zero riverbed anchors or riverbed pier members
+    expect(world.level.anchors.filter((a) => a.kind === 'riverbed').length).toBe(0);
+    expect(world.anchorJoints.filter((a) => a.y < -4.0).length).toBe(0);
+
+    // Run live test with breakable = true across 26 t Semi and 34 t Crane
+    world.breakable = true;
+    world.startTest(false);
+    const semi = world.spawnShowcaseVehicle('semi', -1.0);
+    const crane = world.spawnShowcaseVehicle('crane', -14.0);
+    let maxCableTension = 0;
+    for (let f = 0; f < 1000; f++) {
+      world.step(1 / 60, 2);
+      for (const m of world.members) {
+        if (m.materialId === 'cable' && m.axialForce > maxCableTension) {
+          maxCableTension = m.axialForce;
+        }
+      }
+      if (semi.passed && crane.passed) break;
+    }
+
+    expect(maxCableTension).toBeGreaterThan(1000);
+    expect(world.brokenMemberCount).toBe(0);
+    expect(world.brokenDeckElemCount).toBe(0);
+    for (let i = 0; i < world.pos.length; i++) {
+      expect(Number.isFinite(world.pos[i])).toBe(true);
+    }
+    expect(semi.passed).toBe(true);
+    expect(crane.passed).toBe(true);
+  });
+
+  it('enforces organic site constraints (under-only, above-only, maxBudget) across 30+ levels and scaling', () => {
+    let underCount = 0;
+    let aboveCount = 0;
+    let budgetCount = 0;
+    for (const c of CAREER_CONTRACTS) {
+      expect(c.constraint).toBeDefined();
+      const con = c.constraint!;
+      if (con.clearance === 'under-only') underCount++;
+      if (con.clearance === 'above-only') {
+        aboveCount++;
+        const pierCount = c.siteConfig?.pierCount ?? 0;
+        expect(pierCount).toBe(0);
+      }
+      if (con.maxBudget !== undefined) budgetCount++;
+    }
+    expect(underCount).toBeGreaterThanOrEqual(8);
+    expect(aboveCount).toBeGreaterThanOrEqual(8);
+    expect(budgetCount).toBeGreaterThanOrEqual(8);
+
+    // Check resolveProceduralContract forwards clearanceZone, clearanceLabel, and scaled budget
+    const resolvedCap = resolveProceduralContract('creek', 12345);
+    expect(resolvedCap.levelOverride.budget).toBeDefined();
+    expect(Number.isFinite(resolvedCap.levelOverride.budget)).toBe(true);
+    const ratio = resolvedCap.levelOverride.span! / 18;
+    const expectedCap = Math.round((3800 * ratio) / 100) * 100;
+    expect(resolvedCap.contract.constraint?.maxBudget).toBe(expectedCap);
+    expect(resolvedCap.levelOverride.budget).toBe(expectedCap);
+
+    // Check Engine enforcement of under-only zone (millstream)
+    const underRes = resolveProceduralContract('millstream', 100);
+    const world = new BridgeWorld('emergency', 'high');
+    world.loadBareContract(
+      underRes.contract.levelId,
+      underRes.contract.recommendedDeck,
+      underRes.contract.convoy,
+      underRes.contract.defaultStations,
+      underRes.levelOverride
+    );
+    expect(world.level.clearanceZone).toBe('under-only');
+    expect(world.isTemplateAllowed('warren')).toBe(false);
+    expect(world.isTemplateAllowed('pratt')).toBe(false);
+    expect(world.isTemplateAllowed('howe')).toBe(true);
+    expect(world.isTemplateAllowed('arch')).toBe(true);
+    expect(world.isTemplateAllowed('pier')).toBe(true);
+    expect(world.addMember(0, 0, 0, 3.0, 'timber')).toBe(false);
+    expect(world.addMember(0, -0.5, 0, -2.5, 'timber')).toBe(true);
+
+    // Check Engine enforcement of above-only zone (harbor)
+    const aboveRes = resolveProceduralContract('harbor', 100);
+    world.loadBareContract(
+      aboveRes.contract.levelId,
+      aboveRes.contract.recommendedDeck,
+      aboveRes.contract.convoy,
+      aboveRes.contract.defaultStations,
+      aboveRes.levelOverride
+    );
+    expect(world.level.clearanceZone).toBe('above-only');
+    expect(world.isTemplateAllowed('howe')).toBe(false);
+    expect(world.isTemplateAllowed('arch')).toBe(false);
+    expect(world.isTemplateAllowed('pier')).toBe(false);
+    expect(world.isTemplateAllowed('warren')).toBe(true);
+    expect(world.isTemplateAllowed('tied-arch')).toBe(true);
+    expect(world.isTemplateAllowed('suspension')).toBe(true);
+    expect(world.addMember(0, -0.5, 0, -2.5, 'timber')).toBe(false);
+    expect(world.addMember(0, 0, 0, 3.0, 'timber')).toBe(true);
+  });
 });

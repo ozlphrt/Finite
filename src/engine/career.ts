@@ -3,6 +3,7 @@ import { VEHICLE_LIST, VEHICLE_SPECS } from './bridgeMaterials';
 import type {
   BridgeLevel,
   BridgeSetupSnapshot,
+  ClearanceZone,
   ConvoyEntry,
   DeckMaterialId,
   MemberMaterialId,
@@ -50,6 +51,14 @@ export interface ContractSiteConfig {
   pierCount: number; // 0, 1, 2, or 3 symmetric riverbed pads
 }
 
+export interface SiteConstraint {
+  clearance: ClearanceZone;
+  label: string;
+  maxBudget?: number;
+  hint: string;
+  recommendedUnlock?: CareerShopItemId;
+}
+
 export interface CareerContract {
   id: string;
   levelId: string; // maps to a base BRIDGE_LEVELS entry
@@ -65,6 +74,7 @@ export interface CareerContract {
   recommendedDeck: DeckMaterialId;
   defaultStations: number;
   siteConfig?: ContractSiteConfig;
+  constraint?: SiteConstraint;
   isEndless?: boolean;
 }
 
@@ -198,6 +208,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 6800,
     recommendedDeck: 'timber',
     defaultStations: 2,
+    constraint: {
+      clearance: 'none',
+      label: 'Tight Municipal Cap',
+      maxBudget: 3800,
+      hint: 'Timber deck + center concrete pier fits cleanly under cap.',
+    },
   },
   {
     id: 'river',
@@ -218,6 +234,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 11300,
     recommendedDeck: 'timber',
     defaultStations: 3,
+    constraint: {
+      clearance: 'none',
+      label: 'County Cost Cap',
+      maxBudget: 5800,
+      hint: 'Pair economical timber trussing or a center pier to carry the bus.',
+    },
   },
   {
     id: 'emergency',
@@ -237,6 +259,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 15900,
     recommendedDeck: 'concrete',
     defaultStations: 4,
+    constraint: {
+      clearance: 'none',
+      label: 'Dual-Pier Corridor',
+      maxBudget: 8600,
+      hint: 'Upgrade to concrete deck across dual piers for fire-truck axles.',
+    },
   },
   {
     id: 'millstream',
@@ -258,6 +286,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'concrete',
     defaultStations: 4,
     siteConfig: { span: 24, canyonDepth: 5.8, waterY: -4.2, pierCount: 2 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Medevac Airspace',
+      hint: 'Keep the sky clear above the deck — use piers or an under-deck truss.',
+      recommendedUnlock: 'tpl:howe',
+    },
   },
   {
     id: 'timber-pass',
@@ -266,7 +300,7 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     chapter: 'Rural Crossings',
     title: 'Timberline Pass',
     client: 'Northwoods Forestry',
-    siteSummary: '22 m crossing · 1 pier pad',
+    siteSummary: '22 m crossing · NO river piers',
     spacingLabel: 'Close Convoy',
     spacingKind: 'close',
     convoy: [
@@ -277,7 +311,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 20800,
     recommendedDeck: 'concrete',
     defaultStations: 4,
-    siteConfig: { span: 22, canyonDepth: 6.0, waterY: -4.4, pierCount: 1 },
+    siteConfig: { span: 22, canyonDepth: 6.0, waterY: -4.4, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Log Flume Channel',
+      hint: 'Clear the river completely — build an overhead truss above the road.',
+      recommendedUnlock: 'tpl:pratt',
+    },
   },
 
   // Ch. 2 — Deep Gorges (6–10)
@@ -299,6 +339,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 24000,
     recommendedDeck: 'concrete',
     defaultStations: 6,
+    constraint: {
+      clearance: 'under-only',
+      label: 'Scenic Gorge Airspace',
+      hint: 'Preserve the canyon view above deck — brace into cliffs with an arch.',
+      recommendedUnlock: 'tpl:arch',
+    },
   },
   {
     id: 'gorge',
@@ -318,6 +364,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 25500,
     recommendedDeck: 'concrete',
     defaultStations: 6,
+    constraint: {
+      clearance: 'none',
+      label: 'Steel-Grade Gorge',
+      maxBudget: 15500,
+      hint: 'Timber struggles with back-to-back dump trucks — step up to steel struts.',
+      recommendedUnlock: 'mat:steel',
+    },
   },
   {
     id: 'redrock',
@@ -339,6 +392,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'concrete',
     defaultStations: 6,
     siteConfig: { span: 26, canyonDepth: 7.8, waterY: -6.2, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Whitewater Rapids',
+      hint: 'Keep below the deck clear — an overhead bowstring arch shines here.',
+      recommendedUnlock: 'tpl:tied-arch',
+    },
   },
   {
     id: 'harbor',
@@ -358,6 +417,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 31500,
     recommendedDeck: 'concrete',
     defaultStations: 6,
+    constraint: {
+      clearance: 'above-only',
+      label: 'Vessel Clearance',
+      hint: 'Protect shipping draft below — suspend the road from an overhead arch.',
+      recommendedUnlock: 'tpl:tied-arch',
+    },
   },
   {
     id: 'basalt-rift',
@@ -378,6 +443,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'concrete',
     defaultStations: 6,
     siteConfig: { span: 28, canyonDepth: 7.6, waterY: -6.0, pierCount: 0 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Helipad Approach',
+      hint: 'No overhead steel allowed — brace the rift with an under-deck arch.',
+      recommendedUnlock: 'tpl:arch',
+    },
   },
 
   // Ch. 3 — Industrial Freight (11–15)
@@ -399,6 +470,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 36500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
+    constraint: {
+      clearance: 'none',
+      label: 'Freight Cost Cap',
+      maxBudget: 19500,
+      hint: 'Mix concrete piers underneath with steel trusses above to stay under cap.',
+      recommendedUnlock: 'mat:steel',
+    },
   },
   {
     id: 'foundry-run',
@@ -420,6 +498,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'concrete',
     defaultStations: 8,
     siteConfig: { span: 26, canyonDepth: 6.4, waterY: -4.8, pierCount: 2 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Overhead Crane Way',
+      hint: 'Gantry cranes swing above the road — support strictly underneath.',
+      recommendedUnlock: 'tpl:howe',
+    },
   },
   {
     id: 'iron-basin',
@@ -440,6 +524,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 8,
     siteConfig: { span: 28, canyonDepth: 6.8, waterY: -4.2, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Barge Channel',
+      hint: 'Unobstructed channel below — braided steel cables open long-span reach.',
+      recommendedUnlock: 'mat:cable',
+    },
   },
   {
     id: 'strait',
@@ -460,6 +550,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 46500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
+    constraint: {
+      clearance: 'none',
+      label: 'Maritime Bond Cap',
+      maxBudget: 26500,
+      hint: 'Twin bank towers with fan stays carry 30 m efficiently under bond.',
+      recommendedUnlock: 'tpl:cable-stayed',
+    },
   },
   {
     id: 'rail-viaduct',
@@ -481,6 +578,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 8,
     siteConfig: { span: 30, canyonDepth: 6.8, waterY: -5.0, pierCount: 2 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Electrified Catenary',
+      hint: 'Overhead power wires forbid high trusses — pair steel deck with under-bracing.',
+      recommendedUnlock: 'deck:steel',
+    },
   },
 
   // Ch. 4 — Heavy Cranes (16–20)
@@ -502,6 +605,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 56500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
+    constraint: {
+      clearance: 'none',
+      label: 'Quarry Cap · 34 t Crane',
+      maxBudget: 25500,
+      hint: 'A steel deck resists the 34 t mobile crane axles cleanly within budget.',
+      recommendedUnlock: 'deck:steel',
+    },
   },
   {
     id: 'copper-pit',
@@ -523,6 +633,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 8,
     siteConfig: { span: 28, canyonDepth: 7.0, waterY: -5.2, pierCount: 1 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Pit Haulage Clearance',
+      hint: 'Keep overhead clearance open for draglines — rely on arch + pier below.',
+      recommendedUnlock: 'tpl:arch',
+    },
   },
   {
     id: 'shipyard',
@@ -544,6 +660,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 8,
     siteConfig: { span: 30, canyonDepth: 6.6, waterY: -4.0, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Drydock Mast Clearance',
+      hint: 'Zero water interference — lift heavy cranes cleanly with a cable-stayed span.',
+      recommendedUnlock: 'tpl:cable-stayed',
+    },
   },
   {
     id: 'glacier-gap',
@@ -565,6 +687,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 10,
     siteConfig: { span: 32, canyonDepth: 7.4, waterY: -5.2, pierCount: 1 },
+    constraint: {
+      clearance: 'none',
+      label: 'Hydro Budget Cap',
+      maxBudget: 32500,
+      hint: 'High-tension steel cables trim dead weight across the 32 m glacial gap.',
+      recommendedUnlock: 'mat:cable',
+    },
   },
   {
     id: 'sandbox',
@@ -586,6 +715,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 73000,
     recommendedDeck: 'concrete',
     defaultStations: 8,
+    constraint: {
+      clearance: 'under-only',
+      label: 'National Air Corridor',
+      hint: 'Keep airspace clear — combine 3 concrete piers with a steel deck & under-truss.',
+      recommendedUnlock: 'deck:steel',
+    },
   },
 
   // Ch. 5 — Long-Span Straits (21–25)
@@ -608,6 +743,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 10,
     siteConfig: { span: 32, canyonDepth: 7.2, waterY: -4.2, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Deep Fjord Shipping',
+      hint: 'No piers in deep water — hang the steel roadway from suspension cables.',
+      recommendedUnlock: 'tpl:suspension',
+    },
   },
   {
     id: 'bay-arch',
@@ -629,6 +770,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 10,
     siteConfig: { span: 34, canyonDepth: 7.6, waterY: -4.6, pierCount: 1 },
+    constraint: {
+      clearance: 'none',
+      label: 'Bay Authority Cap',
+      maxBudget: 36000,
+      hint: 'Cable-stayed geometry keeps steel tonnage efficient across 34 m.',
+      recommendedUnlock: 'tpl:cable-stayed',
+    },
   },
   {
     id: 'wind-strait',
@@ -650,6 +798,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 10,
     siteConfig: { span: 34, canyonDepth: 7.8, waterY: -5.4, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Offshore Vessel Lane',
+      hint: 'Turbine barges need full under-deck clearance — build a suspension span.',
+      recommendedUnlock: 'tpl:suspension',
+    },
   },
   {
     id: 'titan-creek',
@@ -672,6 +826,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 36, canyonDepth: 7.6, waterY: -5.4, pierCount: 2 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Heavy Airlift Zone',
+      hint: 'Twin cranes with open sky above — stack dual piers with an under-deck truss.',
+      recommendedUnlock: 'tpl:howe',
+    },
   },
   {
     id: 'abyss-span',
@@ -694,6 +854,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 36, canyonDepth: 8.2, waterY: -6.2, pierCount: 0 },
+    constraint: {
+      clearance: 'none',
+      label: 'Chasm Tender Cap',
+      maxBudget: 42000,
+      hint: 'Balance long catenary cables against budget across the 36 m chasm.',
+      recommendedUnlock: 'tpl:suspension',
+    },
   },
 
   // Ch. 6 — Master Engineering (26–30)
@@ -718,6 +885,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 36, canyonDepth: 7.6, waterY: -4.8, pierCount: 1 },
+    constraint: {
+      clearance: 'none',
+      label: 'Delta Cost Cap',
+      maxBudget: 42000,
+      hint: 'Twin cranes push every member — optimize material mix to stay under cap.',
+    },
   },
   {
     id: 'obsidian-chasm',
@@ -740,6 +913,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 36, canyonDepth: 8.4, waterY: -6.4, pierCount: 0 },
+    constraint: {
+      clearance: 'under-only',
+      label: 'Geothermal Flight Path',
+      hint: 'Zero above-deck steel — reinforce the cliff arch with deep steel bracing.',
+      recommendedUnlock: 'tpl:arch',
+    },
   },
   {
     id: 'golden-channel',
@@ -748,7 +927,7 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     chapter: 'Master Engineering',
     title: 'Golden Channel',
     client: 'Trans-Bay Authority',
-    siteSummary: '38 m flagship strait · 1 pier pad',
+    siteSummary: '38 m flagship strait · NO river piers',
     spacingLabel: 'Twin Cranes',
     spacingKind: 'simultaneous',
     convoy: [
@@ -761,7 +940,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     completionBonus: 129500,
     recommendedDeck: 'steel',
     defaultStations: 12,
-    siteConfig: { span: 38, canyonDepth: 8.0, waterY: -4.8, pierCount: 1 },
+    siteConfig: { span: 38, canyonDepth: 8.0, waterY: -4.8, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Golden Shipping Lane',
+      hint: 'Deep-draft channel forbids piers — build an iconic 38 m suspension span.',
+      recommendedUnlock: 'tpl:suspension',
+    },
   },
   {
     id: 'leviathan-cut',
@@ -785,6 +970,13 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 38, canyonDepth: 8.6, waterY: -6.6, pierCount: 0 },
+    constraint: {
+      clearance: 'above-only',
+      label: 'Mega-Channel + Cap',
+      maxBudget: 50000,
+      hint: 'Open channel below and strict tender cap — suspension cables under $50k.',
+      recommendedUnlock: 'tpl:suspension',
+    },
   },
   {
     id: 'apex-finale',
@@ -808,6 +1000,12 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     recommendedDeck: 'steel',
     defaultStations: 12,
     siteConfig: { span: 38, canyonDepth: 8.2, waterY: -5.4, pierCount: 2 },
+    constraint: {
+      clearance: 'none',
+      label: 'Master DOT Tender',
+      maxBudget: 52000,
+      hint: 'Full heavy fleet across 38 m — use every tool in your firm under $52k.',
+    },
   },
 ];
 
@@ -887,6 +1085,28 @@ export function getEndlessContract(index: number, seed = 0): CareerContract {
   const pierText =
     pierCount === 0 ? 'NO river piers' : pierCount === 1 ? '1 pier pad' : `${pierCount} pier pads`;
   const titleBase = ENDLESS_TITLES[(safeIdx + Math.floor(rng() * ENDLESS_TITLES.length)) % ENDLESS_TITLES.length];
+  const constraintRoll = rng();
+  const baseCap = Math.round((span * 1350 + (pierCount === 0 ? 5500 : 1500)) / 100) * 100;
+  const constraint: SiteConstraint =
+    pierCount === 0 && constraintRoll < 0.65
+      ? {
+          clearance: 'above-only',
+          label: 'Deep Shipping Lane',
+          maxBudget: constraintRoll < 0.3 ? baseCap : undefined,
+          hint: 'Clear channel below — build an overhead arch, cable-stayed, or suspension span.',
+        }
+      : constraintRoll < 0.55
+      ? {
+          clearance: 'under-only',
+          label: 'Restricted Airspace',
+          hint: 'Keep airspace above deck clear — use under-deck trusses, arches, or piers.',
+        }
+      : {
+          clearance: 'none',
+          label: 'Firm Tender Cap',
+          maxBudget: baseCap,
+          hint: `Deliver the heavy crossing within the $${baseCap.toLocaleString()} engineering cap.`,
+        };
 
   return {
     id,
@@ -903,6 +1123,7 @@ export function getEndlessContract(index: number, seed = 0): CareerContract {
     recommendedDeck: 'steel',
     defaultStations: span >= 34 ? 12 : 10,
     siteConfig: { span, canyonDepth, waterY, pierCount },
+    constraint,
     isEndless: true,
   };
 }
@@ -1583,11 +1804,26 @@ export function resolveProceduralContract(
       : `${srcPierCount} pier pads`;
   const siteSummary = `${span} m span · ${pierText}`;
 
+  const baseConstraint = baseContract.constraint;
+  const scaledMaxBudget =
+    baseConstraint?.maxBudget !== undefined && srcSpan > 0
+      ? Math.round((baseConstraint.maxBudget * (span / srcSpan)) / 100) * 100
+      : undefined;
+  const constraint: SiteConstraint | undefined = baseConstraint
+    ? {
+        ...baseConstraint,
+        maxBudget: scaledMaxBudget,
+      }
+    : undefined;
+  const clearanceZone: ClearanceZone = constraint?.clearance ?? 'none';
+  const clearanceLabel = clearanceZone !== 'none' ? constraint?.label : undefined;
+
   return {
     contract: {
       ...baseContract,
       siteSummary,
       convoy,
+      constraint,
     },
     levelOverride: {
       id: baseContract.id,
@@ -1595,6 +1831,9 @@ export function resolveProceduralContract(
       canyonDepth,
       waterY,
       anchors,
+      clearanceZone,
+      clearanceLabel,
+      budget: scaledMaxBudget ?? Infinity,
     },
   };
 }

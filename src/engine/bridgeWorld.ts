@@ -347,21 +347,31 @@ export class BridgeWorld {
     this.loadLevel(this.level.id);
   }
 
-  /** Build a monumental symmetric hybrid mega-bridge (suspension + cable-stay harp + under-deck arch truss) for the Welcome screen. */
+  /** Build an authentic Brooklyn / Golden-Gate suspension bridge with shallow under-deck stiffening truss for the Welcome screen. */
   loadWelcomeShowcase(): void {
     this.loadLevel('strait');
+    // Remove riverbed pier anchors — real long-span suspension bridges clear the channel without a mid-river pier
+    this.level = {
+      ...this.level,
+      anchors: this.level.anchors.filter((a) => a.kind !== 'riverbed'),
+    };
     this.budgetOverride = Infinity;
     this.autoComboWaves = false;
     this.deckMaterialId = 'steel';
-    this.stationCount = 10;
+    this.stationCount = 12;
     this.buildDeckMeshAndStations(false);
     this.buildLevelAnchors();
     this.freeJoints = [];
     this.members = [];
-    this.applyTemplate('suspension', false);
+    this.deckStationJoints.clear();
 
     const halfSpan = this.level.span * 0.5;
     const n = this.topStations.length - 1;
+    const addRawJoint = (x: number, y: number): BridgeJoint => {
+      const j: BridgeJoint = { id: this.allocJointId(), x, y, fixed: false, kind: 'free' };
+      this.freeJoints.push(j);
+      return j;
+    };
     const addRawMember = (ja: BridgeJoint, jb: BridgeJoint, materialId: MemberMaterialId) => {
       if (ja.id === jb.id) return;
       const exists = this.members.some(
@@ -384,82 +394,105 @@ export class BridgeWorld {
       });
     };
 
-    // 1. Extended cable-stay harp fan from front bank pylon tops across inner deck stations
-    const leftTop = this.freeJoints.find(
-      (j) => Math.abs(j.x + halfSpan) < 0.25 && j.y > 4.0
-    );
-    const rightTop = this.freeJoints.find(
-      (j) => Math.abs(j.x - halfSpan) < 0.25 && j.y > 4.0
-    );
-    if (leftTop && rightTop) {
-      for (const idx of [3, 4]) {
-        if (idx < n - idx) {
-          addRawMember(leftTop, this.getOrCreateDeckStationJoint(this.topStations[idx]), 'cable');
-          addRawMember(rightTop, this.getOrCreateDeckStationJoint(this.topStations[n - idx]), 'cable');
-        }
+    // 1. Twin rock-anchored bank towers (front pier pylons + inland back-pylons + steel portal tie & cable backstays)
+    const towerH = 6.8;
+    const jLeftBase = this.getOrCreateDeckStationJoint(this.topStations[0]);
+    const jRightBase = this.getOrCreateDeckStationJoint(this.topStations[n]);
+    const leftTop = addRawJoint(jLeftBase.x, jLeftBase.y + towerH);
+    const rightTop = addRawJoint(jRightBase.x, jRightBase.y + towerH);
+    addRawMember(jLeftBase, leftTop, 'pier');
+    addRawMember(jRightBase, rightTop, 'pier');
+
+    const leftBankAnchors = this.anchorJoints
+      .filter((a) => a.x < -halfSpan - 0.5 && Math.abs(a.y) < 0.5)
+      .sort((a, b) => b.x - a.x);
+    if (leftBankAnchors.length >= 1) {
+      const leftInner = leftBankAnchors[0];
+      const leftBackTop = addRawJoint(leftInner.x, leftInner.y + towerH);
+      addRawMember(leftInner, leftBackTop, 'pier');
+      addRawMember(leftBackTop, leftTop, 'steel');
+      addRawMember(leftBackTop, jLeftBase, 'steel');
+      addRawMember(leftInner, leftTop, 'cable');
+      for (let i = 1; i < leftBankAnchors.length; i++) {
+        addRawMember(leftBankAnchors[i], leftBackTop, 'cable');
+        addRawMember(leftBankAnchors[i], leftTop, 'cable');
       }
     }
 
-    // 2. Full under-deck parabolic steel arch + spandrel truss (verticals + symmetric bay diagonals)
-    const leftCliff = this.anchorJoints.find((a) => a.x < -halfSpan + 0.5 && a.y < -1.0);
-    const rightCliff = this.anchorJoints.find((a) => a.x > halfSpan - 0.5 && a.y < -1.0);
-    const springY = leftCliff ? Math.min(leftCliff.y, rightCliff ? rightCliff.y : leftCliff.y) : -3.2;
-    const crownY = -1.25;
-    const archRise = crownY - springY;
-    const archNodes: BridgeJoint[] = [];
+    const rightBankAnchors = this.anchorJoints
+      .filter((a) => a.x > halfSpan + 0.5 && Math.abs(a.y) < 0.5)
+      .sort((a, b) => a.x - b.x);
+    if (rightBankAnchors.length >= 1) {
+      const rightInner = rightBankAnchors[0];
+      const rightBackTop = addRawJoint(rightInner.x, rightInner.y + towerH);
+      addRawMember(rightInner, rightBackTop, 'pier');
+      addRawMember(rightTop, rightBackTop, 'steel');
+      addRawMember(rightBackTop, jRightBase, 'steel');
+      addRawMember(rightInner, rightTop, 'cable');
+      for (let i = 1; i < rightBankAnchors.length; i++) {
+        addRawMember(rightBankAnchors[i], rightBackTop, 'cable');
+        addRawMember(rightBankAnchors[i], rightTop, 'cable');
+      }
+    }
+
+    // 2. Main parabolic catenary suspension cable (sag = 5.0 m -> crown at +1.8 m above deck)
+    const sag = 5.0;
+    const catNodes: BridgeJoint[] = [];
+    for (let i = 1; i < n; i++) {
+      const st = this.topStations[i];
+      const u = st.x / halfSpan;
+      const y = towerH - sag + sag * u * u;
+      catNodes.push(addRawJoint(st.x, y));
+    }
+    if (catNodes.length > 0) {
+      addRawMember(leftTop, catNodes[0], 'cable');
+      for (let k = 0; k < catNodes.length - 1; k++) {
+        addRawMember(catNodes[k], catNodes[k + 1], 'cable');
+      }
+      addRawMember(catNodes[catNodes.length - 1], rightTop, 'cable');
+
+      // 3. Vertical cable suspenders down to every interior deck station
+      for (let k = 0; k < catNodes.length; k++) {
+        addRawMember(catNodes[k], this.getOrCreateDeckStationJoint(this.topStations[k + 1]), 'cable');
+      }
+    }
+
+    // 4. Outer Brooklyn-style diagonal stiffening cable stays
+    for (const idx of [1, 2]) {
+      if (idx < n - idx) {
+        addRawMember(leftTop, this.getOrCreateDeckStationJoint(this.topStations[idx]), 'cable');
+        addRawMember(rightTop, this.getOrCreateDeckStationJoint(this.topStations[n - idx]), 'cable');
+      }
+    }
+
+    // 5. Shallow under-deck stiffening truss (suspended from the deck — NOT anchored to cliffs or riverbed)
+    const trussDepth = 1.45;
+    const trussNodes: BridgeJoint[] = [];
     for (let i = 1; i < n; i++) {
       const st = this.botStations[i];
-      const u = st.x / halfSpan;
-      const y = Math.min(st.y - 0.55, springY + archRise * (1 - u * u));
-      const node: BridgeJoint = {
-        id: this.allocJointId(),
-        x: st.x,
-        y,
-        fixed: false,
-        kind: 'free',
-      };
-      this.freeJoints.push(node);
-      archNodes.push(node);
+      trussNodes.push(addRawJoint(st.x, st.y - trussDepth));
     }
-
-    if (leftCliff && archNodes.length > 0) {
-      addRawMember(leftCliff, archNodes[0], 'steel');
-      addRawMember(leftCliff, this.getOrCreateDeckStationJoint(this.botStations[1]), 'steel');
-    }
-    for (let i = 0; i < archNodes.length - 1; i++) {
-      addRawMember(archNodes[i], archNodes[i + 1], 'steel');
-    }
-    if (rightCliff && archNodes.length > 0) {
-      addRawMember(archNodes[archNodes.length - 1], rightCliff, 'steel');
-      addRawMember(rightCliff, this.getOrCreateDeckStationJoint(this.botStations[n - 1]), 'steel');
-    }
-
-    const bayCount = archNodes.length - 1;
-    for (let i = 0; i < archNodes.length; i++) {
-      const deckJ = this.getOrCreateDeckStationJoint(this.botStations[i + 1]);
-      addRawMember(archNodes[i], deckJ, 'steel');
-      if (i < bayCount) {
-        const nextDeckJ = this.getOrCreateDeckStationJoint(this.botStations[i + 2]);
-        if (2 * i < bayCount - 1) {
-          addRawMember(archNodes[i], nextDeckJ, 'steel');
-        } else if (2 * i > bayCount - 1) {
-          addRawMember(archNodes[i + 1], deckJ, 'steel');
-        } else {
-          addRawMember(archNodes[i], nextDeckJ, 'steel');
-          addRawMember(archNodes[i + 1], deckJ, 'steel');
+    if (trussNodes.length > 0) {
+      addRawMember(this.getOrCreateDeckStationJoint(this.botStations[0]), trussNodes[0], 'steel');
+      addRawMember(this.getOrCreateDeckStationJoint(this.botStations[n]), trussNodes[trussNodes.length - 1], 'steel');
+      for (let k = 0; k < trussNodes.length; k++) {
+        addRawMember(this.getOrCreateDeckStationJoint(this.botStations[k + 1]), trussNodes[k], 'steel');
+        if (k + 1 < trussNodes.length) {
+          addRawMember(trussNodes[k], trussNodes[k + 1], 'steel');
         }
       }
-    }
-
-    // 3. Symmetric V-braced flanking struts around the central concrete riverbed pier
-    const centerAnchor = this.anchorJoints.find((a) => Math.abs(a.x) < 0.8 && a.y < -1.0);
-    if (centerAnchor) {
-      const mid = Math.floor(n / 2);
-      if (mid - 1 >= 1) {
-        addRawMember(centerAnchor, this.getOrCreateDeckStationJoint(this.botStations[mid - 1]), 'pier');
-      }
-      if (mid + 1 <= n - 1) {
-        addRawMember(centerAnchor, this.getOrCreateDeckStationJoint(this.botStations[mid + 1]), 'pier');
+      const bayCount = trussNodes.length - 1;
+      for (let k = 0; k < bayCount; k++) {
+        const leftDeck = this.getOrCreateDeckStationJoint(this.botStations[k + 1]);
+        const rightDeck = this.getOrCreateDeckStationJoint(this.botStations[k + 2]);
+        if (2 * k < bayCount - 1) {
+          addRawMember(trussNodes[k], rightDeck, 'steel');
+        } else if (2 * k > bayCount - 1) {
+          addRawMember(trussNodes[k + 1], leftDeck, 'steel');
+        } else {
+          addRawMember(trussNodes[k], rightDeck, 'steel');
+          addRawMember(trussNodes[k + 1], leftDeck, 'steel');
+        }
       }
     }
 
@@ -499,9 +532,10 @@ export class BridgeWorld {
         ...levelOverride,
       };
     }
+    this.level.budget = levelOverride?.budget ?? Infinity;
     this.customConvoy = convoy.map((c) => ({ ...c }));
     this.autoComboWaves = false;
-    this.budgetOverride = Infinity;
+    this.budgetOverride = null;
     this.stationCount = Math.max(2, Math.min(16, stationCount ?? this.level.stationCount));
     this.deckMaterialId = deckMaterial;
     this.activeTemplate = 'none';
@@ -1003,6 +1037,64 @@ export class BridgeWorld {
     return Math.round(total);
   }
 
+  isPointInRestrictedZone(_x: number, y: number): boolean {
+    const zone = this.level.clearanceZone;
+    if (!zone || zone === 'none') return false;
+    if (zone === 'under-only') return y > 0.2;
+    if (zone === 'above-only') return y < -this.deckThickness - 0.15;
+    return false;
+  }
+
+  isMemberInRestrictedZone(ax: number, ay: number, bx: number, by: number): boolean {
+    const zone = this.level.clearanceZone;
+    if (!zone || zone === 'none') return false;
+    return (
+      this.isPointInRestrictedZone(ax, ay) ||
+      this.isPointInRestrictedZone(bx, by) ||
+      this.isPointInRestrictedZone((ax + bx) * 0.5, (ay + by) * 0.5)
+    );
+  }
+
+  isTemplateAllowed(tpl: TemplateId): boolean {
+    const zone = this.level.clearanceZone;
+    if (!zone || zone === 'none' || tpl === 'none') return true;
+    if (zone === 'under-only') {
+      return tpl === 'pier' || tpl === 'howe' || tpl === 'arch';
+    }
+    if (zone === 'above-only') {
+      return (
+        tpl === 'warren' ||
+        tpl === 'pratt' ||
+        tpl === 'tied-arch' ||
+        tpl === 'cable-stayed' ||
+        tpl === 'suspension'
+      );
+    }
+    return true;
+  }
+
+  getConstraintViolation(tpl?: TemplateId): string | null {
+    const zone = this.level.clearanceZone;
+    if (!zone || zone === 'none') return null;
+    if (tpl && this.isTemplateAllowed(tpl)) return null;
+    if (zone === 'under-only') return 'Airspace restricted — build under deck';
+    if (zone === 'above-only') return 'Shipping channel — build above deck';
+    return null;
+  }
+
+  getMemberPlacementError(
+    rawAx: number,
+    rawAy: number,
+    rawBx: number,
+    rawBy: number,
+    materialId: MemberMaterialId
+  ): string | null {
+    const sa = this.snapPoint(rawAx, rawAy);
+    const sb = this.snapPoint(rawBx, rawBy);
+    const check = this.validateMember(sa.x, sa.y, sb.x, sb.y, materialId);
+    return check.valid ? null : check.reason ?? null;
+  }
+
   validateMember(
     ax: number,
     ay: number,
@@ -1015,9 +1107,19 @@ export class BridgeWorld {
     const cost = Math.round(length * mat.costPerM);
     if (length < 0.3) return { valid: false, reason: 'Too short', length, cost };
     if (length > mat.maxLen) return { valid: false, reason: `Max ${mat.maxLen.toFixed(1)} m`, length, cost };
-    const effectiveBudget = this.budgetOverride ?? this.level.budget;
-    if (this.getBuildCost() + cost > effectiveBudget) {
-      return { valid: false, reason: 'Over budget', length, cost };
+    if (this.isMemberInRestrictedZone(ax, ay, bx, by)) {
+      return {
+        valid: false,
+        reason: this.getConstraintViolation() ?? 'Restricted clearance zone',
+        length,
+        cost,
+      };
+    }
+    if (this.customConvoy === null) {
+      const effectiveBudget = this.budgetOverride ?? this.level.budget;
+      if (this.getBuildCost() + cost > effectiveBudget) {
+        return { valid: false, reason: 'Over budget', length, cost };
+      }
     }
     return { valid: true, length, cost };
   }

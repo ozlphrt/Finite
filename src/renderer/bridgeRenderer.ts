@@ -2411,6 +2411,100 @@ export function renderStaticBackgroundIfNeeded(
   return key;
 }
 
+function drawSiteClearanceZone(
+  ctx: CanvasRenderingContext2D,
+  vp: ViewportTransform,
+  world: BridgeWorld
+): void {
+  const zone = world.level.clearanceZone;
+  if (!zone || zone === 'none') return;
+  const halfSpan = world.level.span * 0.5;
+  const x0 = vp.worldToScreenX(-halfSpan);
+  const x1 = vp.worldToScreenX(halfSpan);
+  const w = Math.max(0, x1 - x0);
+  if (w < 8) return;
+
+  const isUnderOnly = zone === 'under-only';
+  const yTopWorld = isUnderOnly ? 7.2 : -world.deckThickness - 0.15;
+  const yBotWorld = isUnderOnly ? 0.25 : world.level.waterY;
+  const syTop = vp.worldToScreenY(yTopWorld);
+  const syBot = vp.worldToScreenY(yBotWorld);
+  const h = Math.max(0, syBot - syTop);
+  if (h < 6) return;
+
+  const fillCol = isUnderOnly ? 'rgba(244, 63, 94, 0.06)' : 'rgba(56, 189, 248, 0.065)';
+  const hatchCol = isUnderOnly ? 'rgba(251, 113, 133, 0.10)' : 'rgba(56, 189, 248, 0.11)';
+  const borderCol = isUnderOnly ? 'rgba(251, 113, 133, 0.55)' : 'rgba(56, 189, 248, 0.58)';
+  const textCol = isUnderOnly ? '#fecdd3' : '#bae6fd';
+
+  ctx.save();
+  ctx.fillStyle = fillCol;
+  ctx.fillRect(x0, syTop, w, h);
+
+  // Subtle 45-degree diagonal hatching clipped to clearance envelope
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, syTop, w, h);
+  ctx.clip();
+  ctx.strokeStyle = hatchCol;
+  ctx.lineWidth = 1.25;
+  const step = 20;
+  ctx.beginPath();
+  for (let d = -h; d < w + h; d += step) {
+    ctx.moveTo(x0 + d, syBot);
+    ctx.lineTo(x0 + d + h, syTop);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  // Dashed clearance boundary line facing the deck
+  const boundaryY = isUnderOnly ? syBot : syTop;
+  ctx.strokeStyle = borderCol;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  ctx.moveTo(x0, boundaryY);
+  ctx.lineTo(x1, boundaryY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Crisp frosted-pill badge centered in the restricted zone
+  const labelText = world.level.clearanceLabel
+    ? `${isUnderOnly ? '⬇ UNDER-DECK ONLY' : '⬆ ABOVE-DECK ONLY'} · ${world.level.clearanceLabel}`
+    : isUnderOnly
+    ? '⬇ UNDER-DECK ONLY'
+    : '⬆ ABOVE-DECK ONLY';
+  ctx.font = '700 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  const tw = ctx.measureText(labelText).width;
+  const pillW = tw + 20;
+  const pillH = 22;
+  const cx = (x0 + x1) * 0.5;
+  const badgeWorldY = isUnderOnly ? 2.4 : (-world.deckThickness - 0.15 + world.level.waterY) * 0.5;
+  const cy = Math.max(syTop + pillH * 0.5 + 4, Math.min(syBot - pillH * 0.5 - 4, vp.worldToScreenY(badgeWorldY)));
+  const px = cx - pillW * 0.5;
+  const py = cy - pillH * 0.5;
+  const r = pillH * 0.5;
+
+  ctx.fillStyle = 'rgba(15, 23, 38, 0.72)';
+  ctx.strokeStyle = borderCol;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(px + r, py);
+  ctx.lineTo(px + pillW - r, py);
+  ctx.arc(px + pillW - r, py + r, r, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(px + r, py + pillH);
+  ctx.arc(px + r, py + r, r, Math.PI / 2, (Math.PI * 3) / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = textCol;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(labelText, cx, cy + 0.5);
+  ctx.restore();
+}
+
 export function renderBridgeWorld(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -2437,6 +2531,8 @@ export function renderBridgeWorld(
   if (opts.showGhost && world.mode === 'test') {
     drawDeckGhostOutline(ctx, vp, world);
   }
+
+  drawSiteClearanceZone(ctx, vp, world);
 
   drawMembersAndJoints(ctx, vp, world, opts);
   drawDeckMesh(ctx, vp, world, opts);

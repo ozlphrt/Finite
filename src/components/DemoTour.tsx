@@ -11,6 +11,7 @@ export type DemoScene =
   | 'build-ready-test'
   | 'bonus-intro'
   | 'bonus-convoy'
+  | 'bonus-coach'
   | 'bonus-risk';
 
 interface DemoAction {
@@ -48,7 +49,7 @@ const DEMO_STEPS: DemoStep[] = [
     scene: 'briefing',
     audio: 'step-02.mp3',
     caption:
-      'Every mission starts on the Contract Briefing screen: canyon span, pier pads, spacing, required fleet tonnages & tolls, payout, cash, and 12% fail fee. Use New Site for fresh procedural runs.',
+      'Every mission starts on the Engineering Contract docked in the upper sky so the river stays clear below. Check span, clearance zone, fleet, budget cap, and payout — or issue a Change Order anytime.',
     actions: [
       { type: 'hover', target: 'briefing-specs', atPct: 0.06 },
       { type: 'hover', target: 'briefing-fleet', atPct: 0.34 },
@@ -154,8 +155,21 @@ const DEMO_STEPS: DemoStep[] = [
   },
   {
     id: 10,
-    scene: 'bonus-risk',
+    scene: 'bonus-coach',
     audio: 'step-10.mp3',
+    caption:
+      'After finishing a convoy tier, the Score Coach compares You vs Best under your proven cap — plus the amber stretch row shows full-tier earning potential if you reinforce the bridge.',
+    actions: [
+      { type: 'hover', target: 'coach-modal', atPct: 0.06 },
+      { type: 'hover', target: 'coach-you', atPct: 0.28 },
+      { type: 'hover', target: 'coach-best', atPct: 0.52 },
+      { type: 'hover', target: 'coach-stretch', atPct: 0.76 },
+    ],
+  },
+  {
+    id: 11,
+    scene: 'bonus-risk',
+    audio: 'step-11.mp3',
     caption:
       'Overload the bridge and a collapse forfeits your bonus pot plus a 50% repair bill. Knowing when to hit Cash Out is half the puzzle — reinvest in the Shop to unlock Steel, Cables, and iconic spans!',
     actions: [

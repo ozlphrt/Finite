@@ -164,6 +164,7 @@ export default function App() {
   const [demoActive, setDemoActive] = useState<boolean>(false);
   const demoActiveRef = useRef<boolean>(false);
   demoActiveRef.current = demoActive;
+  const [demoScene, setDemoScene] = useState<DemoScene | null>(null);
   const [demoShowcaseView, setDemoShowcaseView] = useState<boolean>(false);
   const demoShowcaseRef = useRef<boolean>(false);
   demoShowcaseRef.current = demoShowcaseView;
@@ -740,9 +741,13 @@ export default function App() {
             showShopHint(res.reason);
           }
         } else {
-          world.addMember(start.x, start.y, end.x, end.y, activeTool);
-          persistCurrentBridge();
-          setTelemetry(world.getTelemetry(telemetry.fps));
+          if (world.addMember(start.x, start.y, end.x, end.y, activeTool)) {
+            persistCurrentBridge();
+            setTelemetry(world.getTelemetry(telemetry.fps));
+          } else {
+            const err = world.getMemberPlacementError(start.x, start.y, end.x, end.y, activeTool);
+            if (err) showShopHint(err);
+          }
         }
       }
     }
@@ -823,7 +828,7 @@ export default function App() {
     clearSavedBridgeForContract(worldRef.current!.level.id);
     const nextSeed = (careerRef.current.careerSeed + 1013904223) >>> 0;
     loadCareerContract(worldRef.current!.level.id, true, nextSeed, false);
-    showShopHint('🎲 Generated new procedural site & fleet');
+    showShopHint('📋 Change Order issued — project requirements updated');
   };
 
   const handleToggleMute = () => {
@@ -846,6 +851,7 @@ export default function App() {
   };
 
   const handleDemoScene = useCallback((scene: DemoScene) => {
+    setDemoScene(scene);
     const world = worldRef.current!;
     const baseContract = getContractById('creek');
 
@@ -951,7 +957,7 @@ export default function App() {
       return;
     }
 
-    // Bonus scenes ('bonus-intro' | 'bonus-convoy' | 'bonus-risk')
+    // Bonus scenes ('bonus-intro' | 'bonus-convoy' | 'bonus-coach' | 'bonus-risk')
     if (!bonusPhaseRef.current) {
       ensureCreekBuild('pier');
       world.mode = 'test';
@@ -965,11 +971,27 @@ export default function App() {
       setStagedBonusVehicles([]);
       setBonusPhaseActive(true);
     }
+    if (scene === 'bonus-coach') {
+      ensureCreekBuild('pier');
+      world.restoreActiveBonusSession(620, 17500);
+      setContractBaseNetProfit(getContractPayout(baseContract) - world.getBuildCost());
+      const coachUsage = createInitialBonusUsageForContract(baseContract);
+      coachUsage[2] = ['fire-truck', 'car', 'bus', 'ambulance', 'dump-truck', 'pickup', 'mixer', 'semi'];
+      setBonusUsage(coachUsage);
+      setBonusTier(2);
+      setBonusHistoryByTier({ 2: [['fire-truck', 'car'], ['bus', 'ambulance']] });
+      setDismissedCoachTiers([]);
+      setStagedBonusVehicles([]);
+      setBonusPhaseActive(true);
+    } else if (scene === 'bonus-risk') {
+      setDismissedCoachTiers([2]);
+    }
     setTelemetry(world.getTelemetry(telemetryRef.current.fps));
   }, []);
 
   const handleStopDemo = useCallback(() => {
     setDemoActive(false);
+    setDemoScene(null);
     audioRef.current?.setDucking(false);
     if (demoShowcaseRef.current) {
       setDemoShowcaseView(false);
@@ -1088,6 +1110,12 @@ export default function App() {
   };
 
   const handleTemplate = (tpl: TemplateId) => {
+    const world = worldRef.current!;
+    if (tpl !== 'none' && !world.isTemplateAllowed(tpl)) {
+      const msg = world.getConstraintViolation(tpl);
+      if (msg) showShopHint(msg);
+      return;
+    }
     if (gameMode === 'career' && tpl !== 'none' && !isTemplateUnlocked(career, tpl)) {
       const shopId = getTemplateShopId(tpl);
       const item = shopId ? getShopItem(shopId) : undefined;
@@ -1095,7 +1123,6 @@ export default function App() {
       setShopOpen(true);
       return;
     }
-    const world = worldRef.current!;
     if (tpl === 'none') {
       world.clearUserStructure();
     } else {
@@ -1106,6 +1133,11 @@ export default function App() {
           setActiveTool('timber');
         }
       }
+      // In Career mode, downgrade cable bars when Steel Cables aren't unlocked yet
+      if (gameMode === 'career' && !isMemberMaterialUnlocked(career, 'cable')) {
+        const fallbackMat = isMemberMaterialUnlocked(career, 'steel') ? 'steel' : 'timber';
+        world.replaceMemberMaterial('cable', fallbackMat);
+      }
     }
     persistCurrentBridge();
     setTelemetry(world.getTelemetry(telemetry.fps));
@@ -1113,6 +1145,11 @@ export default function App() {
 
   const handleStartTest = () => {
     const world = worldRef.current!;
+    const cap = Number.isFinite(world.level.budget) ? world.level.budget : undefined;
+    if (gameMode === 'career' && cap !== undefined && world.getBuildCost() > cap) {
+      showShopHint(`Build cost exceeds contract cap ($${cap.toLocaleString()})`);
+      return;
+    }
     if (gameMode === 'career' && world.getBuildCost() > careerRef.current.cash) {
       showShopHint(
         `Need $${world.getBuildCost().toLocaleString()} cash to build (you have ${formatCash(careerRef.current.cash)})`
@@ -1132,6 +1169,11 @@ export default function App() {
 
   const handleReplayTest = () => {
     const world = worldRef.current!;
+    const cap = Number.isFinite(world.level.budget) ? world.level.budget : undefined;
+    if (gameMode === 'career' && cap !== undefined && world.getBuildCost() > cap) {
+      showShopHint(`Build cost exceeds contract cap ($${cap.toLocaleString()})`);
+      return;
+    }
     if (gameMode === 'career' && world.getBuildCost() > careerRef.current.cash) {
       showShopHint(
         `Need $${world.getBuildCost().toLocaleString()} cash to build (you have ${formatCash(careerRef.current.cash)})`
@@ -1336,6 +1378,13 @@ export default function App() {
   const activeContract = demoActive
     ? getContractById('creek')
     : resolveProceduralContract(worldRef.current!.level.id, career.careerSeed).contract;
+  const siteConstraint = gameMode === 'career' ? activeContract.constraint : undefined;
+  const contractMaxBudget = siteConstraint?.maxBudget;
+  const overBudgetCap =
+    !demoActive &&
+    gameMode === 'career' &&
+    contractMaxBudget !== undefined &&
+    telemetry.cost > contractMaxBudget;
   const contractPayout = getContractPayout(activeContract);
   const projectedProfit = contractPayout - telemetry.cost;
   const fleetSummary = summarizeFleet(activeContract.convoy);
@@ -1364,7 +1413,9 @@ export default function App() {
     (!currentTierPlayable ||
       (currentNextLightestKg !== null && currentNextLightestKg > maxPassedLoadKg));
   const activeCoachReport =
-    currentTierDone && !dismissedCoachTiers.includes(bonusTier)
+    currentTierDone &&
+    !dismissedCoachTiers.includes(bonusTier) &&
+    (!demoActive || demoScene === 'bonus-coach')
       ? buildBonusRoundCoaching({ [bonusTier]: currentTierHistory }, maxPassedLoadKg)[0] ?? null
       : null;
   const nextPlayableTier =
@@ -1697,6 +1748,7 @@ export default function App() {
                   <div className="btn-grid">
                     {CAREER_TEMPLATE_OPTIONS.map((tpl) => {
                       const unlocked = gameMode === 'sandbox' || isTemplateUnlocked(career, tpl.id);
+                      const allowed = worldRef.current!.isTemplateAllowed(tpl.id);
                       const shopId = getTemplateShopId(tpl.id);
                       const shopItem = shopId ? getShopItem(shopId) : undefined;
                       const estCost = unlocked
@@ -1705,17 +1757,29 @@ export default function App() {
                             gameMode === 'career' && !isMemberMaterialUnlocked(career, 'steel')
                           )
                         : 0;
+                      const zoneTag =
+                        worldRef.current!.level.clearanceZone === 'under-only'
+                          ? '⬇ Under Only'
+                          : '⬆ Above Only';
                       return (
                         <button
                           key={tpl.id}
                           data-demo={`tpl-${tpl.id}`}
-                          className={`chip-btn tpl-chip ${worldRef.current!.activeTemplate === tpl.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
+                          className={`chip-btn tpl-chip ${worldRef.current!.activeTemplate === tpl.id ? 'active' : ''} ${!unlocked ? 'locked' : ''} ${!allowed ? 'restricted' : ''}`}
                           onClick={() => handleTemplate(tpl.id)}
-                          title={unlocked ? `${tpl.label} · ~$${estCost.toLocaleString()}` : `Unlock in Shop ($${shopItem?.price.toLocaleString()})`}
+                          title={
+                            !allowed
+                              ? `${worldRef.current!.getConstraintViolation(tpl.id)}`
+                              : unlocked
+                              ? `${tpl.label} · ~$${estCost.toLocaleString()}`
+                              : `Unlock in Shop ($${shopItem?.price.toLocaleString()})`
+                          }
                         >
                           <TemplateMiniIcon id={tpl.id} />
                           <span className="chip-big-cost">
-                            {unlocked
+                            {!allowed
+                              ? zoneTag
+                              : unlocked
                               ? `$${estCost.toLocaleString()}`
                               : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(1)}k`}
                           </span>
@@ -1906,15 +1970,19 @@ export default function App() {
             <button
               className="glass-btn-primary left-drive-btn"
               data-demo="drive-test"
-              disabled={cannotAffordBuild}
+              disabled={cannotAffordBuild || overBudgetCap}
               onClick={handleStartTest}
               title={
-                cannotAffordBuild
+                overBudgetCap
+                  ? `Bridge costs $${telemetry.cost.toLocaleString()} — exceeds contract cap ($${contractMaxBudget!.toLocaleString()})`
+                  : cannotAffordBuild
                   ? `Bridge costs $${telemetry.cost.toLocaleString()} — exceeds your ${formatCash(career.cash)} cash`
                   : 'Run vehicle load test'
               }
             >
-              {cannotAffordBuild
+              {overBudgetCap
+                ? `Over Cap (+$${(telemetry.cost - contractMaxBudget!).toLocaleString()})`
+                : cannotAffordBuild
                 ? `Over Cash (${formatCash(career.cash - telemetry.cost)})`
                 : '▶ Drive Test'}
             </button>
@@ -1922,9 +1990,9 @@ export default function App() {
               <button
                 className="glass-btn left-briefing-btn"
                 onClick={() => setBriefingOpen(true)}
-                title="View contract briefing & required vehicles"
+                title="View engineering contract & site clauses"
               >
-                📋 Briefing
+                📋 Contract
               </button>
             )}
           </div>
@@ -1934,7 +2002,7 @@ export default function App() {
 
       {/* Prominent Large Cost / Contract Payout Scoreboard + Persistent Fleet Strip */}
       {!welcomeOpen && !demoShowcaseView && (gameMode === 'career' ? (
-        !bonusPhaseActive && (
+        !bonusPhaseActive && !briefingOpen && (
         <div
           className={`economy-banner career-banner glass ${!isBuild ? 'mode-test' : ''}`}
           data-demo="econ-banner"
@@ -1944,6 +2012,11 @@ export default function App() {
             <span className="spacing-pill" data-kind={activeContract.spacingKind}>
               {activeContract.spacingLabel}
             </span>
+            {siteConstraint && siteConstraint.clearance !== 'none' && (
+              <span className={`clearance-pill ${siteConstraint.clearance}`}>
+                {siteConstraint.clearance === 'under-only' ? '⬇ Under Only' : '⬆ Above Only'}
+              </span>
+            )}
             {fleetSummary.map((item) => {
               const spec = VEHICLE_SPECS[item.kind];
               return (
@@ -1958,10 +2031,13 @@ export default function App() {
           <div className="econ-sep" />
           <div className="econ-col">
             <span className="econ-label"><InlineIcon kind="cost" /> Build Cost</span>
-            <strong className={`econ-value sm ${projectedProfit < 0 || cannotAffordBuild ? 'bad' : 'cost'}`}>
+            <strong className={`econ-value sm ${projectedProfit < 0 || cannotAffordBuild || overBudgetCap ? 'bad' : 'cost'}`}>
               ${telemetry.cost.toLocaleString()}
             </strong>
             <span className="econ-sub">
+              {contractMaxBudget !== undefined
+                ? `Cap $${contractMaxBudget.toLocaleString()} · `
+                : ''}
               Bars ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Pts ${telemetry.stationsCost.toLocaleString()}
             </span>
           </div>
@@ -2349,7 +2425,13 @@ export default function App() {
             }
             aria-hidden="true"
           />
-          <div className="coach-modal" role="dialog" aria-modal="true" aria-label="Score coach">
+          <div
+            className="coach-modal"
+            data-demo="coach-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Score coach"
+          >
             <div className="collapse-modal-head">
               <span className="briefing-pill">
                 {activeCoachReport.missedReward > 0 ? '💡' : '★'} {bonusTier}× Coach · ≤ {formatLoadTons(activeCoachReport.capKg)}
@@ -2395,7 +2477,7 @@ export default function App() {
               </div>
             ) : (
               <>
-                <div className="coach-block">
+                <div className="coach-block" data-demo="coach-you">
                   <div className="coach-block-head">
                     <span>You</span>
                     <span>+${activeCoachReport.userReward.toLocaleString()}</span>
@@ -2419,7 +2501,7 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-                <div className="coach-block">
+                <div className="coach-block" data-demo="coach-best">
                   <div className="coach-block-head">
                     <span>Best ≤ {formatLoadTons(activeCoachReport.capKg)}</span>
                     <span>+${activeCoachReport.optimalReward.toLocaleString()}</span>
@@ -2449,7 +2531,7 @@ export default function App() {
             {activeCoachReport.fullTierPotential && (() => {
               const fp = activeCoachReport.fullTierPotential;
               return (
-                <div className="coach-block">
+                <div className="coach-block" data-demo="coach-stretch">
                   <div className="coach-block-head">
                     <span>
                       All {fp.groups.length} {activeCoachReport.tierLabel} · needs ≤ {formatLoadTons(fp.peakKg)} (+{formatLoadTons(fp.deltaOverCapKg)})
@@ -2514,43 +2596,49 @@ export default function App() {
       {/* Toast Notification */}
       {shopToast && <div className="career-toast glass">{shopToast}</div>}
 
-      {/* Pre-Build Contract Briefing Modal — Unified Frosted Glassmorphism */}
+      {/* Upper-Sky Engineering Contract Document (NO scrim — river & canyon stay 100% visible) */}
       {!welcomeOpen && !demoShowcaseView && gameMode === 'career' && briefingOpen && !shopOpen && (
-        <>
-          <div className="modal-scrim" onClick={() => setBriefingOpen(false)} aria-hidden="true" />
-          <div
-            className="career-modal briefing-modal"
-            data-demo="briefing-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="briefing-title"
-          >
-            <div className="collapse-modal-head">
-              <span className="briefing-pill">
+        <div
+          className="career-modal briefing-modal contract-sheet"
+          data-demo="briefing-modal"
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="briefing-title"
+        >
+          <div className="contract-doc-head">
+            <div className="contract-doc-meta">
+              <span className="contract-ref">
                 {activeContract.isEndless
-                  ? `Endless #${activeContract.index} · ∞ Master Firm`
-                  : `Contract ${activeContract.index} / ${CURATED_CONTRACT_COUNT} · ${activeContract.chapter}`}
+                  ? `CONTRACT NO. ∞-${activeContract.index}`
+                  : `CONTRACT NO. ${String(activeContract.index).padStart(2, '0')}/${CURATED_CONTRACT_COUNT}`}
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  type="button"
-                  className="glass-btn briefing-head-btn"
-                  onClick={handleStartDemo}
-                  title="Play narrated interactive demo"
-                >
-                  ▶ Demo
-                </button>
-                <button
-                  type="button"
-                  className="collapse-close"
-                  onClick={() => setBriefingOpen(false)}
-                  aria-label="Close briefing"
-                >
-                  ×
-                </button>
-              </div>
+              <span className="contract-client">CLIENT: {activeContract.client}</span>
             </div>
-            <h2 id="briefing-title" data-demo="briefing-title" className="briefing-title">{activeContract.title}</h2>
+            <div className="contract-doc-right">
+              <span className="contract-seal">TENDER BRIEF</span>
+              <button
+                type="button"
+                className="glass-btn briefing-head-btn"
+                onClick={handleStartDemo}
+                title="Play narrated interactive demo"
+              >
+                ▶ Demo
+              </button>
+              <button
+                type="button"
+                className="collapse-close"
+                onClick={() => setBriefingOpen(false)}
+                aria-label="Close contract"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div className="contract-title-row">
+            <h2 id="briefing-title" data-demo="briefing-title" className="briefing-title">
+              {activeContract.title}
+            </h2>
             <div className="briefing-specs" data-demo="briefing-specs">
               {activeContract.siteSummary
                 .split('·')
@@ -2565,27 +2653,69 @@ export default function App() {
                 {activeContract.spacingLabel}
               </span>
             </div>
-            <div className="briefing-fleet-grid" data-demo="briefing-fleet">
-              {activeContract.convoy.map((entry, idx) => {
-                const spec = VEHICLE_SPECS[entry.kind];
-                return (
-                  <div key={`${entry.kind}-${idx}`} className="briefing-veh-card">
-                    <span className="b-veh-order">#{idx + 1}</span>
-                    <div className="briefing-veh-stage">
-                      <VehiclePictogram kind={entry.kind} maxWidth={128} maxHeight={46} />
-                    </div>
-                    <strong>{spec.name}</strong>
+          </div>
+
+          {siteConstraint && (
+            <div className="contract-clauses">
+              <div className="contract-clause-tags">
+                {siteConstraint.clearance !== 'none' && (
+                  <span className={`clearance-pill ${siteConstraint.clearance}`}>
+                    {siteConstraint.clearance === 'under-only' ? '⬇ Under-Deck Only' : '⬆ Above-Deck Only'} · {siteConstraint.label}
+                  </span>
+                )}
+                {siteConstraint.maxBudget !== undefined && (
+                  <span className="clause-cap-pill">
+                    Cap ${siteConstraint.maxBudget.toLocaleString()}
+                  </span>
+                )}
+                <span className="contract-clause-hint">{siteConstraint.hint}</span>
+              </div>
+              {siteConstraint.recommendedUnlock &&
+                !career.unlockedIds.includes(siteConstraint.recommendedUnlock) &&
+                (() => {
+                  const recItem = getShopItem(siteConstraint.recommendedUnlock);
+                  if (!recItem) return null;
+                  return (
+                    <button
+                      type="button"
+                      className="clause-unlock-btn"
+                      onClick={() => setShopOpen(true)}
+                    >
+                      🛒 Unlock {recItem.name}
+                    </button>
+                  );
+                })()}
+            </div>
+          )}
+
+          <div className="briefing-fleet-strip" data-demo="briefing-fleet">
+            {activeContract.convoy.map((entry, idx) => {
+              const spec = VEHICLE_SPECS[entry.kind];
+              return (
+                <div key={`${entry.kind}-${idx}`} className="briefing-veh-card compact">
+                  <span className="b-veh-order">#{idx + 1}</span>
+                  <VehiclePictogram kind={entry.kind} maxWidth={72} maxHeight={26} />
+                  <div className="b-veh-inline">
                     <span className="b-veh-ton">{spec.tonnageLabel}</span>
                     <span className="b-veh-toll">+${spec.toll.toLocaleString()}</span>
                   </div>
-                );
-              })}
-            </div>
-            <div className="briefing-payout-box" data-demo="briefing-payout">
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="contract-footer-row">
+            <div className="briefing-payout-box compact" data-demo="briefing-payout">
               <div>
                 <span>Payout</span>
                 <strong>${contractPayout.toLocaleString()}</strong>
               </div>
+              {contractMaxBudget !== undefined && (
+                <div>
+                  <span>Budget Cap</span>
+                  <strong>${contractMaxBudget.toLocaleString()}</strong>
+                </div>
+              )}
               <div>
                 <span>Your Cash</span>
                 <strong>{formatCash(career.cash)}</strong>
@@ -2595,23 +2725,23 @@ export default function App() {
                 <strong>12%</strong>
               </div>
             </div>
-            <div className="collapse-actions briefing-actions">
+            <div className="collapse-actions briefing-actions compact">
               <button
                 type="button"
                 className="glass-btn-primary"
                 data-demo="briefing-start"
                 onClick={() => setBriefingOpen(false)}
               >
-                Start Building →
+                ✓ Accept &amp; Build →
               </button>
               <button
                 type="button"
                 className="glass-btn"
                 data-demo="briefing-reroll"
                 onClick={handleRerollSite}
-                title="Generate a new procedural span, anchor layout & fleet for this contract"
+                title="Issue a Change Order — revise project span, anchor layout & fleet requirements"
               >
-                🎲 New Site
+                📋 Change Order
               </button>
               <button
                 type="button"
@@ -2623,7 +2753,7 @@ export default function App() {
               </button>
             </div>
           </div>
-        </>
+        </div>
       )}
 
       {/* Engineering Shop Modal */}
