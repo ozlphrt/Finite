@@ -13,7 +13,9 @@ import {
   buildBonusRoundCoaching,
   calcBonusConvoyReward,
   calcBonusMaintenanceBill,
+  calcBoundaryKicker,
   calcMainCollapseFee,
+  calcSafeBetOpportunity,
   CAREER_CONTRACTS,
   CAREER_SHOP_ITEMS,
   computeFullTierPotential,
@@ -33,6 +35,7 @@ import {
   getEndlessContract,
   getLatestMilestoneContractId,
   getNextContract,
+  hasCareerProgress,
   importFullSaveBundle,
   isBonusTierPlayable,
   isContractUnlocked,
@@ -40,6 +43,7 @@ import {
   isMemberMaterialUnlocked,
   isTemplateUnlocked,
   isVehicleUsedInTier,
+  loadCareerState,
   loadLocalSession,
   loadSavedBridges,
   makeEndlessContractId,
@@ -1065,5 +1069,105 @@ describe('Engineering Career Economy & Progression', () => {
       completedContractIds: [...state.completedContractIds, makeEndlessContractId(31)],
     };
     expect(getLatestMilestoneContractId(state)).toBe(makeEndlessContractId(32));
+  });
+
+  it('awards +25% to +100% Boundary Kickers for loads exceeding proven Max Passed', () => {
+    // At or below proven cap -> safe bet, no kicker
+    const safe = calcBoundaryKicker(10000, 12000);
+    expect(safe.isKicker).toBe(false);
+    expect(safe.kickerBonusRate).toBe(0);
+    expect(safe.kickerMultiplier).toBe(1);
+    const exact = calcBoundaryKicker(12000, 12000);
+    expect(exact.isKicker).toBe(false);
+    expect(exact.kickerMultiplier).toBe(1);
+
+    // Slightly above cap -> at least +25% kicker
+    const slight = calcBoundaryKicker(12500, 12000);
+    expect(slight.isKicker).toBe(true);
+    expect(slight.kickerBonusRate).toBeGreaterThanOrEqual(0.25);
+    expect(slight.kickerMultiplier).toBeGreaterThanOrEqual(1.25);
+    expect(slight.label).toContain('Kicker');
+
+    // Way above cap (100% over) -> capped at +100% (2.0x)
+    const huge = calcBoundaryKicker(30000, 12000);
+    expect(huge.kickerBonusRate).toBe(1.0);
+    expect(huge.kickerMultiplier).toBe(2.0);
+    expect(huge.label).toBe('+100% Kicker');
+
+    // calcBonusConvoyReward with provenCapKg matches per-vehicle rounding and beats safe pay
+    const baseReward = calcBonusConvoyReward(['dump-truck', 'car'], 2);
+    const kickerReward = calcBonusConvoyReward(['dump-truck', 'car'], 2, 12000);
+    expect(kickerReward).toBeGreaterThan(baseReward);
+    const k = calcBoundaryKicker(
+      VEHICLE_SPECS['dump-truck'].mass + VEHICLE_SPECS.car.mass,
+      12000
+    );
+    const expectedMult = BONUS_TOLL_SCALE * getConvoySizeMultiplier(2) * k.kickerMultiplier;
+    expect(kickerReward).toBe(
+      Math.round(VEHICLE_SPECS['dump-truck'].toll * expectedMult) +
+        Math.round(VEHICLE_SPECS.car.toll * expectedMult)
+    );
+  });
+
+  it('suggests a minimal boundary-pushing kicker option for safe bets when available', () => {
+    // Solo (1x): car (1.5t) under 4.5t proven cap -> suggests next heavier solo truck (bus 9.0t)
+    const soloOpp = calcSafeBetOpportunity(['car'], 1, 4500, ['car']);
+    expect(soloOpp).not.toBeNull();
+    expect(soloOpp!.exampleKinds).toEqual(['bus']);
+    expect(soloOpp!.kicker.isKicker).toBe(true);
+    expect(soloOpp!.extraReward).toBeGreaterThan(0);
+
+    // Solo (1x): no unused heavier vehicle above cap -> null
+    const soloNone = calcSafeBetOpportunity(['car'], 1, 40000, []);
+    expect(soloNone).toBeNull();
+
+    // 2x convoy: safe combo [car, pickup] = 4.7t under 10.5t proven cap -> 1-swap kicker above 10.5t
+    const pairOpp = calcSafeBetOpportunity(['car', 'pickup'], 2, 10500, []);
+    expect(pairOpp).not.toBeNull();
+    expect(pairOpp!.exampleLoadKg).toBeGreaterThan(10500);
+    expect(pairOpp!.kicker.isKicker).toBe(true);
+    expect(pairOpp!.exampleReward).toBeGreaterThan(
+      calcBonusConvoyReward(['car', 'pickup'], 2)
+    );
+
+    // When all remaining vehicles cannot exceed cap -> null
+    const pairNone = calcSafeBetOpportunity(['car', 'pickup'], 2, 65000, []);
+    expect(pairNone).toBeNull();
+  });
+
+  it('persists passed contract progress across reload via localStorage round-trip', () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, v); },
+        removeItem: (k: string) => { store.delete(k); },
+        clear: () => { store.clear(); },
+      },
+    });
+    try {
+      const initial = createInitialCareerState();
+      expect(hasCareerProgress(initial)).toBe(false);
+
+      const passed = settleMainContractPass(initial, 'creek', 2800);
+      saveCareerState(passed.state);
+
+      const reloaded = loadCareerState();
+      expect(hasCareerProgress(reloaded)).toBe(true);
+      expect(reloaded.cash).toBe(passed.state.cash);
+      expect(reloaded.completedContractIds).toContain('creek');
+      expect(getLatestMilestoneContractId(reloaded)).toBe('river');
+    } finally {
+      if (prevStorage === undefined) {
+        delete (globalThis as { localStorage?: Storage }).localStorage;
+      } else {
+        Object.defineProperty(globalThis, 'localStorage', {
+          configurable: true,
+          value: prevStorage,
+        });
+      }
+    }
   });
 });

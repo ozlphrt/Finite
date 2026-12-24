@@ -2617,22 +2617,22 @@ function drawSiteClearanceZone(
   const h = Math.max(0, syBot - syTop);
   if (h < 6) return;
 
-  const fillCol = isUnderOnly ? 'rgba(244, 63, 94, 0.06)' : 'rgba(56, 189, 248, 0.065)';
-  const hatchCol = isUnderOnly ? 'rgba(251, 113, 133, 0.10)' : 'rgba(56, 189, 248, 0.11)';
-  const borderCol = isUnderOnly ? 'rgba(251, 113, 133, 0.55)' : 'rgba(56, 189, 248, 0.58)';
-  const textCol = isUnderOnly ? '#fecdd3' : '#bae6fd';
+  const fillCol = isUnderOnly ? 'rgba(244, 63, 94, 0.11)' : 'rgba(56, 189, 248, 0.12)';
+  const hatchCol = isUnderOnly ? 'rgba(251, 113, 133, 0.20)' : 'rgba(56, 189, 248, 0.22)';
+  const borderCol = isUnderOnly ? 'rgba(251, 113, 133, 0.90)' : 'rgba(56, 189, 248, 0.92)';
+  const textCol = isUnderOnly ? '#fff1f2' : '#f0f9ff';
 
   ctx.save();
   ctx.fillStyle = fillCol;
   ctx.fillRect(x0, syTop, w, h);
 
-  // Subtle 45-degree diagonal hatching clipped to clearance envelope
+  // Diagonal hatching clipped to clearance envelope
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, syTop, w, h);
   ctx.clip();
   ctx.strokeStyle = hatchCol;
-  ctx.lineWidth = 1.25;
+  ctx.lineWidth = 1.6;
   const step = 20;
   ctx.beginPath();
   for (let d = -h; d < w + h; d += step) {
@@ -2645,24 +2645,24 @@ function drawSiteClearanceZone(
   // Dashed clearance boundary line facing the deck
   const boundaryY = isUnderOnly ? syBot : syTop;
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([7, 5]);
+  ctx.lineWidth = 2.25;
+  ctx.setLineDash([9, 6]);
   ctx.beginPath();
   ctx.moveTo(x0, boundaryY);
   ctx.lineTo(x1, boundaryY);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Crisp frosted-pill badge centered in the restricted zone
+  // High-contrast frosted-pill badge centered in the restricted zone
   const labelText = world.level.clearanceLabel
     ? `${isUnderOnly ? '⬇ UNDER-DECK ONLY' : '⬆ ABOVE-DECK ONLY'} · ${world.level.clearanceLabel}`
     : isUnderOnly
     ? '⬇ UNDER-DECK ONLY'
     : '⬆ ABOVE-DECK ONLY';
-  ctx.font = '700 11px ui-sans-serif, system-ui, -apple-system, sans-serif';
+  ctx.font = '800 15px ui-sans-serif, system-ui, -apple-system, sans-serif';
   const tw = ctx.measureText(labelText).width;
-  const pillW = tw + 20;
-  const pillH = 22;
+  const pillW = tw + 34;
+  const pillH = 34;
   const cx = (x0 + x1) * 0.5;
   const badgeWorldY = isUnderOnly ? 2.4 : (-world.deckThickness - 0.15 + world.level.waterY) * 0.5;
   const cy = Math.max(syTop + pillH * 0.5 + 4, Math.min(syBot - pillH * 0.5 - 4, vp.worldToScreenY(badgeWorldY)));
@@ -2670,9 +2670,13 @@ function drawSiteClearanceZone(
   const py = cy - pillH * 0.5;
   const r = pillH * 0.5;
 
-  ctx.fillStyle = 'rgba(15, 23, 38, 0.72)';
+  ctx.save();
+  ctx.fillStyle = 'rgba(11, 18, 32, 0.86)';
   ctx.strokeStyle = borderCol;
-  ctx.lineWidth = 1.1;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = 'rgba(2, 6, 23, 0.62)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 4;
   ctx.beginPath();
   ctx.moveTo(px + r, py);
   ctx.lineTo(px + pillW - r, py);
@@ -2681,7 +2685,10 @@ function drawSiteClearanceZone(
   ctx.arc(px + r, py + r, r, Math.PI / 2, (Math.PI * 3) / 2);
   ctx.closePath();
   ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
   ctx.stroke();
+  ctx.restore();
 
   ctx.fillStyle = textCol;
   ctx.textAlign = 'center';

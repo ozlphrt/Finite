@@ -14,6 +14,9 @@ import type {
 export const CAREER_STORAGE_KEY = 'finite-career-v1';
 export const BRIDGES_STORAGE_KEY = 'finite-bridges-v1';
 export const SESSION_STORAGE_KEY = 'finite-session-v1';
+const CAREER_COOKIE_KEY = 'finite_career_v1';
+const IDB_DB_NAME = 'finite-career-db';
+const IDB_STORE_NAME = 'kv';
 export const STARTING_CASH = 4000;
 export const CLEANUP_FEE_RATE = 0.12;
 export const BONUS_MAINTENANCE_RATE = 0.50;
@@ -1365,24 +1368,188 @@ function sanitizeCareerState(parsed: Partial<CareerState>): CareerState {
   };
 }
 
+export function isLocalStorageAvailable(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const probeKey = '__finite_storage_probe__';
+    localStorage.setItem(probeKey, '1');
+    localStorage.removeItem(probeKey);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function hasCareerProgress(state: CareerState): boolean {
+  return (
+    state.completedContractIds.length > 0 ||
+    state.unlockedIds.length > 0 ||
+    state.cash !== STARTING_CASH ||
+    state.debt > 0 ||
+    state.totalEarned > 0 ||
+    state.totalBridgesCollapsed > 0 ||
+    state.activeContractId !== 'creek'
+  );
+}
+
+function writeCareerCookie(state: CareerState): void {
+  try {
+    if (typeof document === 'undefined') return;
+    const encoded = encodeURIComponent(JSON.stringify(state));
+    if (encoded.length > 3800) return; // keep safely under 4 KB cookie limit
+    document.cookie = `${CAREER_COOKIE_KEY}=${encoded}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {
+    // Ignore cookie errors
+  }
+}
+
+function readCareerCookie(): CareerState | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const prefix = `${CAREER_COOKIE_KEY}=`;
+    const parts = document.cookie.split(';');
+    for (const rawPart of parts) {
+      const part = rawPart.trim();
+      if (part.startsWith(prefix)) {
+        const val = decodeURIComponent(part.slice(prefix.length));
+        return sanitizeCareerState(JSON.parse(val) as Partial<CareerState>);
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function openCareerIDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(IDB_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+          db.createObjectStore(IDB_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function idbPut(key: string, value: unknown): void {
+  try {
+    if (typeof indexedDB === 'undefined') return;
+    openCareerIDB()
+      .then((db) => {
+        if (!db) return;
+        const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+        tx.objectStore(IDB_STORE_NAME).put(value, key);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+      })
+      .catch(() => undefined);
+  } catch {
+    // Ignore IndexedDB errors
+  }
+}
+
+function idbGet<T>(key: string): Promise<T | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      openCareerIDB()
+        .then((db) => {
+          if (!db) {
+            resolve(null);
+            return;
+          }
+          const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+          const req = tx.objectStore(IDB_STORE_NAME).get(key);
+          req.onsuccess = () => {
+            db.close();
+            resolve((req.result as T | undefined) ?? null);
+          };
+          req.onerror = () => {
+            db.close();
+            resolve(null);
+          };
+        })
+        .catch(() => resolve(null));
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function loadBackupFromIDB(): Promise<{
+  career: CareerState | null;
+  bridges: Record<string, BridgeSetupSnapshot> | null;
+  session: LocalSessionState | null;
+}> {
+  const [rawCareer, rawBridges, rawSession] = await Promise.all([
+    idbGet<Partial<CareerState>>('career'),
+    idbGet<Record<string, BridgeSetupSnapshot>>('bridges'),
+    idbGet<Partial<LocalSessionState>>('session'),
+  ]);
+  const career = rawCareer && typeof rawCareer === 'object' ? sanitizeCareerState(rawCareer) : null;
+  const bridges =
+    rawBridges && typeof rawBridges === 'object' && !Array.isArray(rawBridges) ? rawBridges : null;
+  const session: LocalSessionState | null =
+    rawSession && typeof rawSession === 'object'
+      ? {
+          muted: Boolean(rawSession.muted),
+          gameMode: rawSession.gameMode === 'sandbox' ? 'sandbox' : 'career',
+          activeBonus: rawSession.activeBonus ?? null,
+        }
+      : null;
+  return { career, bridges, session };
+}
+
 export function loadCareerState(): CareerState {
   try {
-    if (typeof localStorage === 'undefined') return createInitialCareerState();
-    const raw = localStorage.getItem(CAREER_STORAGE_KEY);
-    if (!raw) return createInitialCareerState();
-    return sanitizeCareerState(JSON.parse(raw) as Partial<CareerState>);
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(CAREER_STORAGE_KEY);
+      if (raw) {
+        return sanitizeCareerState(JSON.parse(raw) as Partial<CareerState>);
+      }
+    }
   } catch {
-    return createInitialCareerState();
+    // Fall through to cookie backup
   }
+  const fromCookie = readCareerCookie();
+  if (fromCookie) {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(fromCookie));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return fromCookie;
+  }
+  return createInitialCareerState();
 }
 
 export function saveCareerState(state: CareerState): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(state));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(state));
+    }
   } catch {
     // Ignore storage quota/privacy mode errors
   }
+  writeCareerCookie(state);
+  idbPut('career', state);
 }
 
 export function loadSavedBridges(): Record<string, BridgeSetupSnapshot> {
@@ -1399,35 +1566,41 @@ export function loadSavedBridges(): Record<string, BridgeSetupSnapshot> {
 }
 
 export function saveBridgeForContract(contractId: string, snapshot: BridgeSetupSnapshot): void {
+  const all = loadSavedBridges();
+  all[contractId] = snapshot;
   try {
-    if (typeof localStorage === 'undefined') return;
-    const all = loadSavedBridges();
-    all[contractId] = snapshot;
-    localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+    }
   } catch {
     // Ignore storage quota/privacy mode errors
   }
+  idbPut('bridges', all);
 }
 
 export function clearSavedBridgeForContract(contractId: string): void {
+  const all = loadSavedBridges();
+  if (!(contractId in all)) return;
+  delete all[contractId];
   try {
-    if (typeof localStorage === 'undefined') return;
-    const all = loadSavedBridges();
-    if (!(contractId in all)) return;
-    delete all[contractId];
-    localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+    }
   } catch {
     // Ignore storage errors
   }
+  idbPut('bridges', all);
 }
 
 export function clearAllSavedBridges(): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.removeItem(BRIDGES_STORAGE_KEY);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(BRIDGES_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage errors
   }
+  idbPut('bridges', {});
 }
 
 export function loadLocalSession(): LocalSessionState {
@@ -1483,11 +1656,13 @@ export function loadLocalSession(): LocalSessionState {
 
 export function saveLocalSession(session: LocalSessionState): void {
   try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
   } catch {
     // Ignore storage quota/privacy mode errors
   }
+  idbPut('session', session);
 }
 
 export function exportFullSaveBundle(): FullSaveBundle {
@@ -1733,8 +1908,175 @@ export function recordBonusConvoyUsage(
   };
 }
 
-export function calcBonusConvoyReward(kinds: VehicleKind[], tier: number): number {
-  return kinds.reduce((sum, k) => sum + getBonusVehicleToll(k, tier), 0);
+export interface BoundaryKickerInfo {
+  isKicker: boolean;
+  excessKg: number;
+  excessPct: number;
+  kickerBonusRate: number;
+  kickerMultiplier: number;
+  label: string;
+}
+
+export function calcBoundaryKicker(loadKg: number, provenCapKg: number): BoundaryKickerInfo {
+  if (provenCapKg <= 0 || loadKg <= provenCapKg) {
+    return {
+      isKicker: false,
+      excessKg: 0,
+      excessPct: 0,
+      kickerBonusRate: 0,
+      kickerMultiplier: 1,
+      label: '',
+    };
+  }
+  const excessKg = Math.round(loadKg - provenCapKg);
+  const excessPct = excessKg / provenCapKg;
+  const rawRate = Math.min(1.0, 0.25 + 0.75 * excessPct);
+  const kickerBonusRate = Math.round(rawRate * 20) / 20;
+  const kickerMultiplier = Number((1 + kickerBonusRate).toFixed(2));
+  const label = `+${Math.round(kickerBonusRate * 100)}% Kicker`;
+  return {
+    isKicker: true,
+    excessKg,
+    excessPct,
+    kickerBonusRate,
+    kickerMultiplier,
+    label,
+  };
+}
+
+export function calcBonusConvoyReward(
+  kinds: VehicleKind[],
+  tier: number,
+  provenCapKg?: number
+): number {
+  const loadKg = kinds.reduce((s, k) => s + VEHICLE_SPECS[k].mass, 0);
+  const kickerMult =
+    provenCapKg !== undefined && provenCapKg > 0
+      ? calcBoundaryKicker(loadKg, provenCapKg).kickerMultiplier
+      : 1;
+  const mult = BONUS_TOLL_SCALE * getConvoySizeMultiplier(tier) * kickerMult;
+  return kinds.reduce((sum, k) => sum + Math.round(VEHICLE_SPECS[k].toll * mult), 0);
+}
+
+export interface SafeBetOpportunity {
+  exampleKinds: VehicleKind[];
+  exampleLoadKg: number;
+  deltaOverCapKg: number;
+  exampleReward: number;
+  extraReward: number;
+  kicker: BoundaryKickerInfo;
+}
+
+export function calcSafeBetOpportunity(
+  kinds: VehicleKind[],
+  tier: number,
+  provenCapKg: number,
+  usedInTier: VehicleKind[]
+): SafeBetOpportunity | null {
+  if (provenCapKg <= 0 || kinds.length !== tier) return null;
+  const available = VEHICLE_LIST.filter((v) => !usedInTier.includes(v.kind));
+  if (available.length < tier) return null;
+
+  const safeReward = calcBonusConvoyReward(kinds, tier);
+  let exampleKinds: VehicleKind[] | null = null;
+  let exampleLoadKg = 0;
+
+  if (tier === 1) {
+    const heavier = available
+      .filter((v) => v.mass > provenCapKg)
+      .sort((a, b) => a.mass - b.mass);
+    if (heavier.length === 0) return null;
+    exampleKinds = [heavier[0].kind];
+    exampleLoadKg = heavier[0].mass;
+  } else {
+    const inCombo = new Set<VehicleKind>(kinds);
+    const currentLoadKg = kinds.reduce((s, k) => s + VEHICLE_SPECS[k].mass, 0);
+    let bestSwapReward = -1;
+    let bestSwapExcess = Infinity;
+
+    for (let i = 0; i < kinds.length; i++) {
+      const removedMass = VEHICLE_SPECS[kinds[i]].mass;
+      for (const v of available) {
+        if (inCombo.has(v.kind)) continue;
+        const newLoadKg = currentLoadKg - removedMass + v.mass;
+        if (newLoadKg <= provenCapKg) continue;
+        const excess = newLoadKg - provenCapKg;
+        const cand = kinds.map((k, idx) => (idx === i ? v.kind : k));
+        const candReward = calcBonusConvoyReward(cand, tier, provenCapKg);
+        if (
+          excess < bestSwapExcess ||
+          (excess === bestSwapExcess && candReward > bestSwapReward)
+        ) {
+          bestSwapExcess = excess;
+          bestSwapReward = candReward;
+          exampleKinds = cand;
+          exampleLoadKg = newLoadKg;
+        }
+      }
+    }
+
+    if (!exampleKinds) {
+      const heaviestAvail = [...available].sort((a, b) => b.mass - a.mass);
+      const maxPossibleKg = heaviestAvail
+        .slice(0, tier)
+        .reduce((s, v) => s + v.mass, 0);
+      if (maxPossibleKg <= provenCapKg) return null;
+
+      const working = [...kinds].sort(
+        (a, b) => VEHICLE_SPECS[a].mass - VEHICLE_SPECS[b].mass
+      );
+      const workingSet = new Set<VehicleKind>(working);
+      let workingLoad = currentLoadKg;
+      let lastReplacedIdx = -1;
+
+      for (let i = 0; i < working.length && workingLoad <= provenCapKg; i++) {
+        const upgrade = heaviestAvail.find((v) => !workingSet.has(v.kind));
+        if (!upgrade) break;
+        const oldKind = working[i];
+        workingSet.delete(oldKind);
+        workingSet.add(upgrade.kind);
+        workingLoad += upgrade.mass - VEHICLE_SPECS[oldKind].mass;
+        working[i] = upgrade.kind;
+        lastReplacedIdx = i;
+      }
+
+      if (workingLoad <= provenCapKg) return null;
+
+      if (lastReplacedIdx >= 0) {
+        const lastKind = working[lastReplacedIdx];
+        const baseWithoutLast = workingLoad - VEHICLE_SPECS[lastKind].mass;
+        const lighterChoices = available
+          .filter(
+            (v) =>
+              (!workingSet.has(v.kind) || v.kind === lastKind) &&
+              baseWithoutLast + v.mass > provenCapKg
+          )
+          .sort((a, b) => a.mass - b.mass);
+        if (lighterChoices.length > 0) {
+          working[lastReplacedIdx] = lighterChoices[0].kind;
+          workingLoad = baseWithoutLast + lighterChoices[0].mass;
+        }
+      }
+
+      exampleKinds = working;
+      exampleLoadKg = workingLoad;
+    }
+
+    exampleKinds = [...exampleKinds].sort(
+      (a, b) => VEHICLE_SPECS[b].mass - VEHICLE_SPECS[a].mass
+    );
+  }
+
+  const kicker = calcBoundaryKicker(exampleLoadKg, provenCapKg);
+  const exampleReward = calcBonusConvoyReward(exampleKinds, tier, provenCapKg);
+  return {
+    exampleKinds,
+    exampleLoadKg,
+    deltaOverCapKg: Math.round(exampleLoadKg - provenCapKg),
+    exampleReward,
+    extraReward: Math.max(0, exampleReward - safeReward),
+    kicker,
+  };
 }
 
 export function markLighterSoloVehiclesCleared(

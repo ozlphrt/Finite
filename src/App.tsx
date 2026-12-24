@@ -37,8 +37,11 @@ import {
   buildBonusRoundCoaching,
   calcBonusConvoyReward,
   calcBonusMaintenanceBill,
+  calcBoundaryKicker,
   calcMainCollapseFee,
+  calcSafeBetOpportunity,
   CAREER_SHOP_ITEMS,
+  CAREER_STORAGE_KEY,
   clearSavedBridgeForContract,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
@@ -62,14 +65,17 @@ import {
   getNextLightestConvoyKg,
   getShopItem,
   getTemplateShopId,
+  hasCareerProgress,
   importFullSaveBundle,
   isBonusTierPlayable,
   isContractUnlocked,
   isDeckMaterialUnlocked,
   isEndlessContractId,
+  isLocalStorageAvailable,
   isMemberMaterialUnlocked,
   isTemplateUnlocked,
   isVehicleUsedInTier,
+  loadBackupFromIDB,
   loadCareerState,
   loadLocalSession,
   loadSavedBridges,
@@ -87,13 +93,13 @@ import {
   settleBonusCollapse,
   settleMainContractCollapse,
   settleMainContractPass,
-  STARTING_CASH,
   summarizeFleet,
   takeEmergencyLoan,
   type BonusUsageByTier,
   type CareerShopItemId,
   type CareerState,
   type GameMode,
+  type SafeBetOpportunity,
 } from './engine/career';
 import type { VizMode } from './engine/types';
 import {
@@ -211,10 +217,28 @@ export default function App() {
   const [bonusHistoryByTier, setBonusHistoryByTier] = useState<Record<number, VehicleKind[][]>>({});
   const [dismissedCoachTiers, setDismissedCoachTiers] = useState<number[]>([]);
   const [stagedBonusVehicles, setStagedBonusVehicles] = useState<VehicleKind[]>([]);
+  const [safeBetPending, setSafeBetPending] = useState<{
+    tier: number;
+    kinds: VehicleKind[];
+    loadKg: number;
+    safeReward: number;
+    provenCapKg: number;
+    opportunity: SafeBetOpportunity;
+  } | null>(null);
+  const [skipSafeBetModal, setSkipSafeBetModal] = useState<boolean>(false);
   const bonusTierRef = useRef<number>(1);
   bonusTierRef.current = bonusTier;
   const bonusHistoryRef = useRef<Record<number, VehicleKind[][]>>(bonusHistoryByTier);
   bonusHistoryRef.current = bonusHistoryByTier;
+  const preCollapseBonusRef = useRef<{
+    contractId: string;
+    baseNetProfit: number;
+    bonusUsage: BonusUsageByTier;
+    bonusTier: number;
+    bonusHistoryByTier: Record<number, VehicleKind[][]>;
+    maxPassedLoadKg: number;
+    maxPassedByTierKg: Record<number, number>;
+  } | null>(null);
   const maxPassedLoadRef = useRef<number>(0);
   const [contractBaseNetProfit, setContractBaseNetProfit] = useState<number>(0);
   const [settlementModal, setSettlementModal] = useState<SettlementModalState>(null);
@@ -323,8 +347,43 @@ export default function App() {
   }, [muted]);
 
   useEffect(() => {
+    if (welcomeOpen) return;
     saveCareerState(career);
-  }, [career]);
+  }, [career, welcomeOpen]);
+
+  // Hydrate backup progress from IndexedDB if localStorage & cookies are empty
+  useEffect(() => {
+    if (hasCareerProgress(careerRef.current) || Object.keys(loadSavedBridges()).length > 0) return;
+    let cancelled = false;
+    loadBackupFromIDB()
+      .then((backup) => {
+        if (cancelled) return;
+        let restored = false;
+        if (backup.career && hasCareerProgress(backup.career)) {
+          saveCareerState(backup.career);
+          careerRef.current = backup.career;
+          setCareer(backup.career);
+          restored = true;
+        }
+        if (backup.bridges && Object.keys(backup.bridges).length > 0) {
+          for (const [cid, snap] of Object.entries(backup.bridges)) {
+            saveBridgeForContract(cid, snap);
+          }
+          restored = true;
+        }
+        if (backup.session?.activeBonus) {
+          saveLocalSession(backup.session);
+          restored = true;
+        }
+        if (restored) {
+          setCareer((c) => ({ ...c }));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (welcomeOpen || demoActive || demoShowcaseView) return;
@@ -360,6 +419,19 @@ export default function App() {
       window.removeEventListener('beforeunload', flush);
     };
   }, [persistCurrentBridge, buildLocalSessionSnapshot]);
+
+  // Keep career state synced across tabs on the same origin
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CAREER_STORAGE_KEY || e.key === null) {
+        const next = loadCareerState();
+        careerRef.current = next;
+        setCareer(next);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // When a Solo (1x) bonus vehicle crosses, also clear all lighter vehicles for Solo (1x) only
   const passedSoloKey = telemetry.passedSoloBonusKinds.join(',');
@@ -597,6 +669,7 @@ export default function App() {
           currentCareer.careerSeed
         );
         saveCareerState(res.state);
+        careerRef.current = res.state;
         setCareer(res.state);
         setContractBaseNetProfit(res.netProfit);
         const contract = getContractById(contractId, currentCareer.careerSeed);
@@ -607,6 +680,8 @@ export default function App() {
         setBonusHistoryByTier({});
         setDismissedCoachTiers([]);
         setStagedBonusVehicles([]);
+        setSafeBetPending(null);
+        setSkipSafeBetModal(false);
         setBonusPhaseActive(true);
         setCollapseModalOpen(false);
         setSpotlightLab(false);
@@ -623,8 +698,11 @@ export default function App() {
           if (wasBonus) {
             const res = settleBonusCollapse(careerRef.current, costAtCollapse, forfeited);
             saveCareerState(res.state);
+            careerRef.current = res.state;
             setCareer(res.state);
             setBonusPhaseActive(false);
+            setSafeBetPending(null);
+            setSkipSafeBetModal(false);
             setSettlementModal({
               kind: 'bonus-collapse',
               buildCost: costAtCollapse,
@@ -634,6 +712,8 @@ export default function App() {
             });
           } else {
             const res = settleMainContractCollapse(careerRef.current, costAtCollapse);
+            saveCareerState(res.state);
+            careerRef.current = res.state;
             setCareer(res.state);
             setActivePanelTab('buildMat');
             setSpotlightLab(true);
@@ -679,6 +759,7 @@ export default function App() {
       if (k === 'escape') {
         setCollapseModalOpen(false);
         setBudgetModalOpen(false);
+        setSafeBetPending(null);
         setSpotlightLab(false);
         setBriefingOpen(false);
         setShopOpen(false);
@@ -808,6 +889,9 @@ export default function App() {
     setBonusHistoryByTier({});
     setDismissedCoachTiers([]);
     setStagedBonusVehicles([]);
+    setSafeBetPending(null);
+    setSkipSafeBetModal(false);
+    preCollapseBonusRef.current = null;
     setSpotlightLab(false);
     if (spotlightTimerRef.current !== null) {
       window.clearTimeout(spotlightTimerRef.current);
@@ -854,11 +938,16 @@ export default function App() {
       }
     }
     setContractsModalOpen(false);
-    setCareer((prev) => ({
-      ...prev,
-      activeContractId: contract.id,
-      careerSeed: useSeed,
-    }));
+    setCareer((prev) => {
+      const next = {
+        ...prev,
+        activeContractId: contract.id,
+        careerSeed: useSeed,
+      };
+      saveCareerState(next);
+      careerRef.current = next;
+      return next;
+    });
     setDeckMaterialId(world.deckMaterialId);
     setActiveTool(isMemberMaterialUnlocked(careerRef.current, 'steel') ? 'steel' : 'timber');
     setStationCount(world.stationCount);
@@ -951,6 +1040,8 @@ export default function App() {
       setBonusUsage(createEmptyBonusUsage());
       setBonusTier(1);
       setStagedBonusVehicles([]);
+      setSafeBetPending(null);
+      setSkipSafeBetModal(false);
       ensureCreekBuild();
       setContractSigned(false);
       setBriefingOpen(true);
@@ -1017,6 +1108,8 @@ export default function App() {
       setBonusHistoryByTier({});
       setDismissedCoachTiers([]);
       setStagedBonusVehicles([]);
+      setSafeBetPending(null);
+      setSkipSafeBetModal(false);
       setBonusPhaseActive(true);
     }
     if (scene === 'bonus-coach') {
@@ -1084,6 +1177,7 @@ export default function App() {
   const handleWelcomeNewGame = () => {
     audioRef.current?.unlock();
     const fresh = resetCareerState();
+    careerRef.current = fresh;
     setCareer(fresh);
     setConfirmWelcomeReset(false);
     setWelcomeOpen(false);
@@ -1125,6 +1219,7 @@ export default function App() {
     setCollapseModalOpen(false);
     setSettlementModal(null);
     setBonusPhaseActive(false);
+    preCollapseBonusRef.current = null;
     setActivePanelTab('buildMat');
     setSpotlightLab(true);
     if (spotlightTimerRef.current !== null) window.clearTimeout(spotlightTimerRef.current);
@@ -1132,6 +1227,31 @@ export default function App() {
       setSpotlightLab(false);
       spotlightTimerRef.current = null;
     }, 3500);
+  };
+
+  const handleRebuildFromBonusCollapse = () => {
+    const world = worldRef.current!;
+    const snap = preCollapseBonusRef.current;
+    audioRef.current?.stopAll();
+    world.stopTest();
+    if (snap && snap.contractId === world.level.id) {
+      world.restoreActiveBonusSession(0, snap.maxPassedLoadKg, snap.maxPassedByTierKg);
+      prevOutcomeRef.current = 'passed';
+      setContractBaseNetProfit(snap.baseNetProfit);
+      setBonusUsage(snap.bonusUsage);
+      setBonusTier(snap.bonusTier);
+      setBonusHistoryByTier(snap.bonusHistoryByTier);
+      setDismissedCoachTiers([]);
+      setStagedBonusVehicles([]);
+      setSafeBetPending(null);
+      setSettlementModal(null);
+      setCollapseModalOpen(false);
+      setBonusPhaseActive(true);
+      setPaused(false);
+      setTelemetry(world.getTelemetry(telemetry.fps));
+      return;
+    }
+    handleReinforceFromModal();
   };
 
   const handleSupportPoints = (points: number) => {
@@ -1291,6 +1411,63 @@ export default function App() {
   const handleSelectBonusTier = (tier: number) => {
     setBonusTier(tier);
     setStagedBonusVehicles([]);
+    setSafeBetPending(null);
+  };
+
+  const executeBonusLaunch = (tier: number, kinds: VehicleKind[], provenCapKg: number) => {
+    const world = worldRef.current!;
+    if (!bonusPhaseActive || world.outcome === 'failed') return;
+    if (kinds.length !== tier) return;
+
+    // Snapshot exact pre-launch state so Rebuild & Retry can resume right before the collapse
+    preCollapseBonusRef.current = {
+      contractId: world.level.id,
+      baseNetProfit: baseProfitRef.current,
+      bonusUsage: Object.fromEntries(
+        Object.entries(bonusUsage).map(([k, v]) => [Number(k), [...v]])
+      ) as BonusUsageByTier,
+      bonusTier: tier,
+      bonusHistoryByTier: Object.fromEntries(
+        Object.entries(bonusHistoryByTier).map(([k, v]) => [Number(k), v.map((g) => [...g])])
+      ) as Record<number, VehicleKind[][]>,
+      maxPassedLoadKg: world.maxPassedConvoyLoadKg || 0,
+      maxPassedByTierKg: { ...world.maxPassedByTierKg },
+    };
+
+    const loadKg = kinds.reduce((sum, k) => sum + VEHICLE_SPECS[k].mass, 0);
+    const tierMult = getConvoySizeMultiplier(tier);
+    const kicker = calcBoundaryKicker(loadKg, provenCapKg);
+    const totalMult = BONUS_TOLL_SCALE * tierMult * kicker.kickerMultiplier;
+    const badgeLabel = kicker.isKicker
+      ? tier === 1
+        ? `🔥 ${kicker.label}`
+        : `${tierMult}× · 🔥 +${Math.round(kicker.kickerBonusRate * 100)}%`
+      : tier === 1
+      ? undefined
+      : `${tierMult}×`;
+
+    audioRef.current?.unlock();
+    world.spawnBonusConvoy(kinds, totalMult, badgeLabel);
+    const nextUsage = recordBonusConvoyUsage(bonusUsage, tier, kinds);
+    setBonusUsage(nextUsage);
+
+    if (tier === 1) {
+      if (!isBonusTierPlayable(nextUsage, 1)) {
+        const nextPlayable = BONUS_CONVOY_TIERS.find((t) => t > 1 && isBonusTierPlayable(nextUsage, t));
+        if (nextPlayable) setBonusTier(nextPlayable);
+      }
+    } else {
+      setBonusHistoryByTier((prev) => ({
+        ...prev,
+        [tier]: [...(prev[tier] ?? []), kinds],
+      }));
+      setDismissedCoachTiers((prev) => prev.filter((t) => t !== tier));
+      setStagedBonusVehicles([]);
+    }
+
+    setSafeBetPending(null);
+    setPaused(false);
+    setTelemetry(world.getTelemetry(telemetry.fps));
   };
 
   const handleBonusVehicleClick = (kind: VehicleKind) => {
@@ -1299,16 +1476,22 @@ export default function App() {
     if (isVehicleUsedInTier(bonusUsage, bonusTier, kind)) return;
 
     if (bonusTier === 1) {
-      audioRef.current?.unlock();
-      world.spawnBonusConvoy([kind], BONUS_TOLL_SCALE);
-      const nextUsage = recordBonusConvoyUsage(bonusUsage, 1, [kind]);
-      setBonusUsage(nextUsage);
-      if (!isBonusTierPlayable(nextUsage, 1)) {
-        const nextPlayable = BONUS_CONVOY_TIERS.find((t) => t > 1 && isBonusTierPlayable(nextUsage, t));
-        if (nextPlayable) setBonusTier(nextPlayable);
+      const loadKg = VEHICLE_SPECS[kind].mass;
+      if (!demoActive && !skipSafeBetModal && tierCapKg > 0 && loadKg <= tierCapKg) {
+        const opportunity = calcSafeBetOpportunity([kind], 1, tierCapKg, bonusUsage[1] ?? []);
+        if (opportunity) {
+          setSafeBetPending({
+            tier: 1,
+            kinds: [kind],
+            loadKg,
+            safeReward: calcBonusConvoyReward([kind], 1),
+            provenCapKg: tierCapKg,
+            opportunity,
+          });
+          return;
+        }
       }
-      setPaused(false);
-      setTelemetry(world.getTelemetry(telemetry.fps));
+      executeBonusLaunch(1, [kind], tierCapKg);
       return;
     }
 
@@ -1330,25 +1513,23 @@ export default function App() {
     if (!bonusPhaseActive || world.outcome === 'failed') return;
     if (stagedBonusVehicles.length !== bonusTier) return;
 
-    audioRef.current?.unlock();
     const launched = [...stagedBonusVehicles];
-    const mult = getConvoySizeMultiplier(bonusTier);
-    world.spawnBonusConvoy(launched, BONUS_TOLL_SCALE * mult, `${mult}×`);
-    const nextUsage = recordBonusConvoyUsage(bonusUsage, bonusTier, launched);
-    setBonusUsage(nextUsage);
-    setBonusHistoryByTier((prev) => ({
-      ...prev,
-      [bonusTier]: [...(prev[bonusTier] ?? []), launched],
-    }));
-    setDismissedCoachTiers((prev) => prev.filter((t) => t !== bonusTier));
-    setStagedBonusVehicles([]);
-    // Stay on bonusTier >= 2 when completed so the pictorial in-game coach strip appears
-    if (bonusTier < 2 && !isBonusTierPlayable(nextUsage, bonusTier)) {
-      const nextPlayable = BONUS_CONVOY_TIERS.find((t) => isBonusTierPlayable(nextUsage, t));
-      if (nextPlayable) setBonusTier(nextPlayable);
+    const loadKg = launched.reduce((sum, k) => sum + VEHICLE_SPECS[k].mass, 0);
+    if (!demoActive && !skipSafeBetModal && tierCapKg > 0 && loadKg <= tierCapKg) {
+      const opportunity = calcSafeBetOpportunity(launched, bonusTier, tierCapKg, bonusUsage[bonusTier] ?? []);
+      if (opportunity) {
+        setSafeBetPending({
+          tier: bonusTier,
+          kinds: launched,
+          loadKg,
+          safeReward: calcBonusConvoyReward(launched, bonusTier),
+          provenCapKg: tierCapKg,
+          opportunity,
+        });
+        return;
+      }
     }
-    setPaused(false);
-    setTelemetry(world.getTelemetry(telemetry.fps));
+    executeBonusLaunch(bonusTier, launched, tierCapKg);
   };
 
   const handleCashOutBonus = () => {
@@ -1357,6 +1538,7 @@ export default function App() {
     const contractId = world.level.id;
     const res = settleBonusCashOut(careerRef.current, contractId, contractBaseNetProfit, bonusEarned);
     saveCareerState(res.state);
+    careerRef.current = res.state;
     setCareer(res.state);
     setBonusPhaseActive(false);
     setBonusUsage(createEmptyBonusUsage());
@@ -1364,6 +1546,9 @@ export default function App() {
     setBonusHistoryByTier({});
     setDismissedCoachTiers([]);
     setStagedBonusVehicles([]);
+    setSafeBetPending(null);
+    setSkipSafeBetModal(false);
+    preCollapseBonusRef.current = null;
     world.stopTest();
     setSettlementModal({
       kind: 'cash-out',
@@ -1379,6 +1564,7 @@ export default function App() {
     const res = purchaseShopItem(careerRef.current, itemId);
     if (res.ok) {
       saveCareerState(res.state);
+      careerRef.current = res.state;
       setCareer(res.state);
       const item = getShopItem(itemId);
       showShopHint(item ? `✓ Unlocked ${item.name}` : '✓ Unlocked');
@@ -1391,6 +1577,7 @@ export default function App() {
     setCareer((prev) => {
       const next = takeEmergencyLoan(prev);
       saveCareerState(next);
+      careerRef.current = next;
       return next;
     });
     showShopHint(`+$${EMERGENCY_LOAN_AMOUNT.toLocaleString()} emergency loan added`);
@@ -1449,11 +1636,9 @@ export default function App() {
   const cannotAffordBuild = !demoActive && gameMode === 'career' && telemetry.cost > career.cash;
 
   const hasSavedProgress =
-    career.completedContractIds.length > 0 ||
-    career.unlockedIds.length > 0 ||
-    career.cash !== STARTING_CASH ||
-    career.activeContractId !== 'creek' ||
-    Object.keys(loadSavedBridges()).length > 0;
+    hasCareerProgress(career) ||
+    Object.keys(loadSavedBridges()).length > 0 ||
+    loadLocalSession().activeBonus !== null;
 
   const activeContract = demoActive
     ? getContractById('creek')
@@ -1526,7 +1711,6 @@ export default function App() {
   const projectedProfit = contractPayout - telemetry.cost;
   const fleetSummary = summarizeFleet(activeContract.convoy);
   const bonusTierMult = getConvoySizeMultiplier(bonusTier);
-  const stagedReward = calcBonusConvoyReward(stagedBonusVehicles, bonusTier);
   const stagedLoadKg = stagedBonusVehicles.reduce(
     (sum, k) => sum + VEHICLE_SPECS[k].mass,
     0
@@ -1539,6 +1723,8 @@ export default function App() {
   const tierCapLabel = formatLoadTons(tierCapKg);
   maxPassedLoadRef.current = maxPassedLoadKg;
   const maxPassedLoadLabel = formatLoadTons(maxPassedLoadKg);
+  const stagedKicker = calcBoundaryKicker(stagedLoadKg, tierCapKg);
+  const stagedReward = calcBonusConvoyReward(stagedBonusVehicles, bonusTier, tierCapKg);
   const currentTierHistory = bonusHistoryByTier[bonusTier] ?? [];
   const currentTierPlayable = isBonusTierPlayable(bonusUsage, bonusTier);
   const currentNextLightestKg = getNextLightestConvoyKg(bonusTier, bonusUsage[bonusTier] ?? []);
@@ -1568,6 +1754,7 @@ export default function App() {
   const displayLoadKg = isShowingDrivingLoad ? activeConvoyLoadKg : stagedLoadKg;
   const displayLoadLabel = formatLoadTons(displayLoadKg);
   const displayDeltaKg = displayLoadKg - tierCapKg;
+  const displayKicker = calcBoundaryKicker(displayLoadKg, tierCapKg);
   const getConvoyLoadTier = (kg: number) =>
     kg === 0
       ? { color: '#94a3b8', bars: 0 }
@@ -1698,7 +1885,11 @@ export default function App() {
                     type="button"
                     className="glass-btn welcome-btn"
                     disabled
-                    title="No saved career progress found in this browser/URL"
+                    title={
+                      !isLocalStorageAvailable()
+                        ? 'Browser localStorage is blocked (e.g. private mode or restricted embed)'
+                        : 'No saved career progress found in this browser/URL'
+                    }
                   >
                     Continue
                   </button>
@@ -1720,6 +1911,13 @@ export default function App() {
                 ▶ Demo
               </button>
             </div>
+            {!hasSavedProgress && (
+              <p className="welcome-storage-note">
+                {!isLocalStorageAvailable()
+                  ? 'Browser localStorage is blocked here (private mode or restricted preview) — use Import/Export Save.'
+                  : `No local save on ${typeof window !== 'undefined' ? window.location.host : 'this URL'} yet — progress auto-saves per browser & URL.`}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -2593,14 +2791,21 @@ export default function App() {
                 <span className="bonus-kpi-label">Collapse Risk</span>
                 <strong>-${estBonusRisk.toLocaleString()}</strong>
               </div>
-              <div className="bonus-kpi maxload">
+              <div
+                className={`bonus-kpi maxload ${displayKicker.isKicker ? 'kicker-active' : ''}`}
+                data-demo="bonus-max-passed"
+              >
                 <span className="bonus-kpi-label">
-                  {bonusTier >= 2 && tierCapKg < maxPassedLoadKg
+                  {displayKicker.isKicker
+                    ? `🔥 ${displayKicker.label}`
+                    : bonusTier >= 2 && tierCapKg < maxPassedLoadKg
                     ? `Max ≤ ${bonusTier}×`
                     : 'Max Passed'}
                 </span>
                 <strong>
-                  ✓ {bonusTier >= 2 && tierCapKg < maxPassedLoadKg ? tierCapLabel : maxPassedLoadLabel}
+                  {displayKicker.isKicker
+                    ? `${(bonusTier >= 2 && tierCapKg < maxPassedLoadKg ? tierCapLabel : maxPassedLoadLabel).replace(' t', '')}→${displayLoadLabel}`
+                    : `✓ ${bonusTier >= 2 && tierCapKg < maxPassedLoadKg ? tierCapLabel : maxPassedLoadLabel}`}
                 </strong>
               </div>
               {bonusTier === 1 && activeConvoyLoadKg > 0 && (
@@ -2701,8 +2906,14 @@ export default function App() {
                           {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
                           {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
                           {displayLoadKg > 0 && (
-                            <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
-                              {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
+                            <span
+                              className={`staging-load-delta ${
+                                displayKicker.isKicker ? 'kicker' : 'safe'
+                              }`}
+                            >
+                              {displayKicker.isKicker
+                                ? `🔥 +${formatLoadTons(displayDeltaKg)} · ${displayKicker.label}`
+                                : '✓ Safe Bet'}
                             </span>
                           )}
                         </span>
@@ -2733,13 +2944,15 @@ export default function App() {
                     )}
                     <button
                       type="button"
-                      className="bonus-launch-btn"
+                      className={`bonus-launch-btn ${stagedKicker.isKicker ? 'kicker' : ''}`}
                       data-demo="send-convoy"
                       disabled={stagedBonusVehicles.length !== bonusTier}
                       onClick={handleLaunchStagedConvoy}
                     >
                       {stagedBonusVehicles.length === bonusTier
-                        ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
+                        ? stagedKicker.isKicker
+                          ? `🔥 Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}× · ${stagedKicker.label})`
+                          : `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
                         : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
                     </button>
                   </div>
@@ -2781,19 +2994,27 @@ export default function App() {
               const stagedIdx = stagedBonusVehicles.indexOf(v.kind);
               const isStaged = stagedIdx !== -1;
               const tierToll = getBonusVehicleToll(v.kind, bonusTier);
+              const soloKicker =
+                bonusTier === 1 && !usedInTier ? calcBoundaryKicker(v.mass, tierCapKg) : null;
+              const soloIsKicker = Boolean(soloKicker?.isKicker);
+              const displayToll = soloIsKicker
+                ? calcBonusConvoyReward([v.kind], 1, tierCapKg)
+                : tierToll;
               return (
                 <button
                   key={v.kind}
                   type="button"
                   data-demo={`bonus-veh-${v.kind}`}
                   disabled={usedInTier}
-                  className={`bonus-veh-btn ${usedInTier ? 'used' : ''} ${isStaged ? 'staged' : ''}`}
+                  className={`bonus-veh-btn ${usedInTier ? 'used' : ''} ${isStaged ? 'staged' : ''} ${soloIsKicker ? 'kicker-veh' : ''}`}
                   onClick={() => handleBonusVehicleClick(v.kind)}
                   title={
                     usedInTier
                       ? `${v.name} already used in ${bonusTier === 1 ? 'Solo' : `${bonusTier}-vehicle`} tier — choose another convoy size to reuse it`
                       : bonusTier === 1
-                      ? `Send ${v.name} (${v.tonnageLabel}) solo for +$${tierToll.toLocaleString()}`
+                      ? soloIsKicker
+                        ? `🔥 Push boundary! Send ${v.name} (${v.tonnageLabel}) solo for +$${displayToll.toLocaleString()} (${soloKicker!.label})`
+                        : `Send ${v.name} (${v.tonnageLabel}) solo for +$${displayToll.toLocaleString()}`
                       : isStaged
                       ? `Remove ${v.name} from ${bonusTier}-vehicle convoy`
                       : `Add ${v.name} (${v.tonnageLabel}) to ${bonusTier}-vehicle convoy (+$${tierToll.toLocaleString()})`
@@ -2825,9 +3046,13 @@ export default function App() {
                     <VehiclePictogram kind={v.kind} maxWidth={86} maxHeight={34} />
                   </div>
                   <span className="bonus-veh-name">{v.shortName}</span>
-                  <span className={`bonus-veh-gain ${bonusTier > 1 ? 'boosted' : ''}`}>
-                    +${tierToll.toLocaleString()}
-                    {bonusTier > 1 && <em>{bonusTierMult}×</em>}
+                  <span className={`bonus-veh-gain ${bonusTier > 1 || soloIsKicker ? 'boosted' : ''}`}>
+                    +${displayToll.toLocaleString()}
+                    {soloIsKicker ? (
+                      <em>+{Math.round(soloKicker!.kickerBonusRate * 100)}%</em>
+                    ) : bonusTier > 1 ? (
+                      <em>{bonusTierMult}×</em>
+                    ) : null}
                   </span>
                 </button>
               );
@@ -3190,6 +3415,117 @@ export default function App() {
                 Close
               </button>
             </div>
+          </div>
+        </>
+      )}
+
+      {/* Safe Bet Confirmation Modal (when launching ≤ proven Max Passed load while a kicker option exists) */}
+      {safeBetPending && !welcomeOpen && !demoShowcaseView && !settlementModal && (
+        <>
+          <div className="modal-scrim" onClick={() => setSafeBetPending(null)} aria-hidden="true" />
+          <div
+            className="coach-modal safe-bet-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Safe bet notice"
+          >
+            <div className="collapse-modal-head">
+              <span className="briefing-pill">
+                SAFE BET · ≤ {formatLoadTons(safeBetPending.provenCapKg)} PROVEN
+              </span>
+              <button
+                type="button"
+                className="collapse-close"
+                aria-label="Close safe bet notice"
+                onClick={() => setSafeBetPending(null)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="coach-hero">
+              <strong className="coach-hero-val max">Playing It Safe</strong>
+            </div>
+
+            <p className="safe-bet-msg">
+              Your <strong>{formatLoadTons(safeBetPending.loadKg)}</strong> run is within your proven{' '}
+              <strong>{formatLoadTons(safeBetPending.provenCapKg)}</strong> limit, so it earns standard pay
+              without the <strong>+25%–+100% Boundary Kicker</strong> for pushing heavier loads. Totally your choice!
+            </p>
+
+            <div className="coach-block">
+              <div className="coach-block-head">
+                <span>Your Safe Bet</span>
+                <span>+${safeBetPending.safeReward.toLocaleString()}</span>
+              </div>
+              <div className="coach-combo-row">
+                <span className="coach-combo-vehs">
+                  {safeBetPending.kinds.map((k, idx) => (
+                    <VehiclePictogram key={`${k}-${idx}`} kind={k} maxWidth={44} maxHeight={20} />
+                  ))}
+                </span>
+                <span className="coach-combo-nums">
+                  <span className="coach-combo-ton">{formatLoadTons(safeBetPending.loadKg)}</span>
+                  <strong className="coach-combo-pay">+${safeBetPending.safeReward.toLocaleString()}</strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="coach-block">
+              <div className="coach-block-head">
+                <span>🔥 Push Boundary · {safeBetPending.opportunity.kicker.label}</span>
+                <span className="kicker-extra-pill">
+                  +${safeBetPending.opportunity.extraReward.toLocaleString()} more
+                </span>
+              </div>
+              <div className="coach-combo-row kicker-row">
+                <span className="coach-combo-vehs">
+                  {safeBetPending.opportunity.exampleKinds.map((k, idx) => (
+                    <VehiclePictogram key={`${k}-${idx}`} kind={k} maxWidth={44} maxHeight={20} />
+                  ))}
+                </span>
+                <span className="coach-combo-nums">
+                  <span className="coach-combo-ton">
+                    {formatLoadTons(safeBetPending.opportunity.exampleLoadKg)} (+{formatLoadTons(safeBetPending.opportunity.deltaOverCapKg)})
+                  </span>
+                  <strong className="coach-combo-pay">
+                    +${safeBetPending.opportunity.exampleReward.toLocaleString()}
+                  </strong>
+                </span>
+              </div>
+            </div>
+
+            <div className="coach-actions">
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={() => setSafeBetPending(null)}
+              >
+                Pick Heavier Load
+              </button>
+              <button
+                type="button"
+                className="glass-btn-primary"
+                onClick={() =>
+                  executeBonusLaunch(
+                    safeBetPending.tier,
+                    safeBetPending.kinds,
+                    safeBetPending.provenCapKg
+                  )
+                }
+              >
+                Send Safe Bet (+${safeBetPending.safeReward.toLocaleString()})
+              </button>
+            </div>
+
+            <label className="safe-bet-skip">
+              <input
+                type="checkbox"
+                checked={skipSafeBetModal}
+                onChange={(e) => setSkipSafeBetModal(e.target.checked)}
+              />
+              Don't remind me for the rest of this round
+            </label>
           </div>
         </>
       )}
@@ -3817,9 +4153,16 @@ export default function App() {
               <button
                 type="button"
                 className="primary-btn edit"
-                onClick={handleReinforceFromModal}
+                onClick={handleRebuildFromBonusCollapse}
               >
                 Rebuild &amp; Retry
+              </button>
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={handleReinforceFromModal}
+              >
+                Edit Bridge
               </button>
             </div>
           </div>

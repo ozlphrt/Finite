@@ -143,14 +143,15 @@ const DEMO_STEPS: DemoStep[] = [
     scene: 'bonus-convoy',
     audio: 'step-09.mp3',
     caption:
-      'In Solo, crossing a heavier vehicle dims all lighter ones too. Switch to 2× convoy to unlock every vehicle fresh! Slower trucks start ahead so faster cars overtake right at midspan.',
+      "In Solo, heavier trucks clear lighter ones too, while 2× and larger convoys unlock every vehicle fresh. Watch your Max Passed limit: staying under it is a safe bet with standard pay — and we'll let you double-check before launching — while pushing heavier loads past Max Passed triggers a Boundary Kicker of up to double bonus!",
     actions: [
-      { type: 'hover', target: 'tier-1', atPct: 0.06 },
-      { type: 'click', target: 'tier-2', atPct: 0.26 },
-      { type: 'hover', target: 'staging-load', atPct: 0.46 },
-      { type: 'click', target: 'bonus-veh-pickup', atPct: 0.60 },
-      { type: 'click', target: 'bonus-veh-car', atPct: 0.72 },
-      { type: 'click', target: 'send-convoy', atPct: 0.84 },
+      { type: 'hover', target: 'tier-1', atPct: 0.04 },
+      { type: 'click', target: 'tier-2', atPct: 0.16 },
+      { type: 'hover', target: 'bonus-max-passed', atPct: 0.32 },
+      { type: 'click', target: 'bonus-veh-pickup', atPct: 0.56 },
+      { type: 'click', target: 'bonus-veh-car', atPct: 0.66 },
+      { type: 'hover', target: 'staging-load', atPct: 0.76 },
+      { type: 'click', target: 'send-convoy', atPct: 0.90 },
     ],
   },
   {
