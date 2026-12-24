@@ -2929,18 +2929,18 @@ body,
 
 .coach-modal {
   position: fixed;
-  top: 54%;
+  top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(560px, calc(100vw - 24px));
-  max-height: calc(100dvh - 48px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
   z-index: 54;
-  padding: 18px 20px;
+  padding: 16px 18px;
   border-radius: 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   background: rgba(15, 23, 38, 0.72);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
@@ -2979,6 +2979,14 @@ body,
   color: rgba(226, 232, 240, 0.78);
 }
 
+.coach-hero-sub.stretch {
+  color: #fde68a;
+}
+
+.coach-stretch-gain {
+  color: #fde68a;
+}
+
 .coach-block {
   display: flex;
   flex-direction: column;
@@ -3002,7 +3010,7 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 12px;
+  padding: 6px 11px;
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.055);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -3011,6 +3019,11 @@ body,
 .coach-combo-row.best {
   background: rgba(16, 185, 129, 0.10);
   border-color: rgba(52, 211, 153, 0.38);
+}
+
+.coach-combo-row.stretch {
+  background: rgba(245, 158, 11, 0.09);
+  border-color: rgba(251, 191, 36, 0.34);
 }
 
 .coach-combo-vehs {
@@ -3042,6 +3055,10 @@ body,
 
 .coach-combo-row.best .coach-combo-pay {
   color: #6ee7b7;
+}
+
+.coach-combo-row.stretch .coach-combo-pay {
+  color: #fde68a;
 }
 
 .coach-actions {

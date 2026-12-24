@@ -10,6 +10,7 @@ import {
   calcMainCollapseFee,
   CAREER_CONTRACTS,
   CAREER_SHOP_ITEMS,
+  computeFullTierPotential,
   computeMaxScorePacking,
   computeOptimalConvoyPartition,
   createEmptyBonusUsage,
@@ -642,5 +643,37 @@ describe('Engineering Career Economy & Progression', () => {
       17500
     );
     expect(optReports[0].missedReward).toBe(0);
+  });
+
+  it('computes Full-Tier Potential (min tonnage & extra earnings) for Coach popover', () => {
+    // 3x with capKg = 40000: user hit optimal $6,886 under 40 t, full 3 triplets need <= 44.5 t
+    const rep3 = buildBonusRoundCoaching(
+      { 3: [['semi', 'bus', 'pickup'], ['crane', 'ambulance', 'car']] },
+      40000
+    )[0];
+    expect(rep3.userReward).toBe(6886);
+    expect(rep3.optimalReward).toBe(6886);
+    expect(rep3.missedReward).toBe(0);
+    expect(rep3.fullTierPotential).not.toBeNull();
+    expect(rep3.fullTierPotential!.groups.length).toBe(3);
+    expect(rep3.fullTierPotential!.peakKg).toBe(44500);
+    expect(rep3.fullTierPotential!.deltaOverCapKg).toBe(4500);
+    expect(rep3.fullTierPotential!.totalReward).toBe(10801);
+    expect(rep3.fullTierPotential!.extraReward).toBe(3915);
+
+    // 3x with capKg = 45000: all 3 triplets already fit within cap -> null
+    const rep3Full = buildBonusRoundCoaching(
+      { 3: [['crane', 'bus', 'car'], ['semi', 'fire-truck', 'pickup'], ['mixer', 'dump-truck', 'ambulance']] },
+      45000
+    )[0];
+    expect(rep3Full.optimalGroups.length).toBe(3);
+    expect(rep3Full.fullTierPotential).toBeNull();
+
+    // 4x with capKg = 44000: 2 full quads (omitting crane) need <= 48.2 t
+    const best1Quad = computeMaxScorePacking(4, 44000);
+    const pot4 = computeFullTierPotential(4, 44000, best1Quad.totalReward);
+    expect(pot4).not.toBeNull();
+    expect(pot4!.groups.length).toBe(2);
+    expect(pot4!.peakKg).toBe(48200);
   });
 });

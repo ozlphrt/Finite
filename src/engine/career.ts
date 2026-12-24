@@ -841,6 +841,14 @@ export interface MaxScorePackingResult {
   peakKg: number;
 }
 
+export interface FullTierPotential {
+  groups: ScoredConvoyGroup[];
+  peakKg: number;
+  deltaOverCapKg: number;
+  totalReward: number;
+  extraReward: number;
+}
+
 export interface TierCoachingReport {
   tier: number;
   tierLabel: string;
@@ -850,6 +858,7 @@ export interface TierCoachingReport {
   optimalGroups: ScoredConvoyGroup[];
   optimalReward: number;
   missedReward: number;
+  fullTierPotential: FullTierPotential | null;
   message: string;
 }
 
@@ -1069,6 +1078,79 @@ export function computeMaxScorePacking(
 }
 
 /**
+ * Finds the minimum-peak balanced partition using all `floor(9 / tier)` groups
+ * of a multi-group tier (2×, 3×, 4×) that earns more than `currentBestReward`.
+ * Helps players see how much bridge capacity & earnings they were short of fitting
+ * the full tier.
+ */
+export function computeFullTierPotential(
+  tier: number,
+  capKg: number,
+  currentBestReward: number
+): FullTierPotential | null {
+  const fullGroupCount = Math.floor(VEHICLE_LIST.length / tier);
+  if (tier < 2 || fullGroupCount < 2) return null;
+
+  const k = fullGroupCount * tier;
+  const subsets: VehicleKind[][] = [];
+  const chosen: VehicleKind[] = [];
+
+  const buildSubsets = (startIdx: number) => {
+    if (chosen.length === k) {
+      subsets.push(chosen.slice());
+      return;
+    }
+    for (let i = startIdx; i <= VEHICLE_LIST.length - (k - chosen.length); i++) {
+      chosen.push(VEHICLE_LIST[i].kind);
+      buildSubsets(i + 1);
+      chosen.pop();
+    }
+  };
+  buildSubsets(0);
+
+  let bestPartition: OptimalPartitionResult | null = null;
+  let bestReward = 0;
+
+  for (const subset of subsets) {
+    const totalReward = subset.reduce((s, kind) => s + getBonusVehicleToll(kind, tier), 0);
+    if (totalReward <= currentBestReward) continue;
+
+    const partition = computeOptimalConvoyPartition(tier, subset);
+    if (!partition || partition.peakKg <= capKg) continue;
+
+    if (
+      !bestPartition ||
+      partition.peakKg < bestPartition.peakKg ||
+      (partition.peakKg === bestPartition.peakKg && totalReward > bestReward) ||
+      (partition.peakKg === bestPartition.peakKg &&
+        totalReward === bestReward &&
+        partition.spreadKg < bestPartition.spreadKg)
+    ) {
+      bestPartition = partition;
+      bestReward = totalReward;
+    }
+  }
+
+  if (!bestPartition) return null;
+
+  const groups: ScoredConvoyGroup[] = bestPartition.groups
+    .map((g) => ({
+      vehicles: g.vehicles,
+      totalKg: g.totalKg,
+      reward: calcBonusConvoyReward(g.vehicles, tier),
+    }))
+    .sort((a, b) => b.reward - a.reward || b.totalKg - a.totalKg);
+
+  return {
+    groups,
+    peakKg: bestPartition.peakKg,
+    deltaOverCapKg: bestPartition.peakKg - capKg,
+    totalReward: bestReward,
+    extraReward: bestReward - currentBestReward,
+  };
+}
+
+/**
  * Generates score-maximizing post-round coaching comparing the player's choices
  * against the highest-earning disjoint convoy plan within their proven Max Passed limit.
  */
@@ -1101,6 +1183,11 @@ export function buildBonusRoundCoaching(
     const userReward = passedUserGroups.reduce((s, g) => s + g.reward, 0);
     const opt = computeMaxScorePacking(tier, capKg);
     const missedReward = Math.max(0, opt.totalReward - userReward);
+    const fullGroupCount = Math.floor(VEHICLE_LIST.length / tier);
+    const fullTierPotential =
+      fullGroupCount >= 2 && opt.groups.length < fullGroupCount
+        ? computeFullTierPotential(tier, capKg, Math.max(userReward, opt.totalReward))
+        : null;
     const tierLabel = getTierGroupLabel(tier);
     const capText = formatTonsShort(capKg);
 
@@ -1125,6 +1212,7 @@ export function buildBonusRoundCoaching(
       optimalGroups: opt.groups,
       optimalReward: opt.totalReward,
       missedReward,
+      fullTierPotential,
       message,
     });
   }
@@ -1133,6 +1221,10 @@ export function buildBonusRoundCoaching(
   if (playedTiers.length === 0 && !collapsedTier && capKg > 0) {
     const opt2 = computeMaxScorePacking(2, capKg);
     if (opt2.groups.length > 0 && opt2.totalReward > 0) {
+      const fullTierPotential =
+        opt2.groups.length < 4
+          ? computeFullTierPotential(2, capKg, opt2.totalReward)
+          : null;
       reports.push({
         tier: 2,
         tierLabel: 'Pairs',
@@ -1142,6 +1234,7 @@ export function buildBonusRoundCoaching(
         optimalGroups: opt2.groups,
         optimalReward: opt2.totalReward,
         missedReward: opt2.totalReward,
+        fullTierPotential,
         message: `Before cashing out, you could have earned an extra +$${opt2.totalReward.toLocaleString()} in 2× Pairs — ${opt2.groups.length} safe convoys, all ≤ ${formatTonsShort(capKg)}.`,
       });
     }
