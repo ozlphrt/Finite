@@ -147,8 +147,20 @@ function formatSignedCash(amount: number): string {
   return amount >= 0 ? `+$${abs}` : `-$${abs}`;
 }
 
-const MEMBER_STRENGTH: Record<string, number> = { timber: 2, pier: 3, steel: 4, cable: 4 };
-const DECK_STRENGTH: Record<string, number> = { timber: 1, concrete: 2, steel: 3 };
+const MEMBER_STRENGTH: Record<string, number> = {
+  timber: 2,
+  masonry: 3,
+  pier: 3,
+  steel: 4,
+  corten: 5,
+  cable: 4,
+};
+const DECK_STRENGTH: Record<string, number> = {
+  timber: 1,
+  concrete: 2,
+  composite: 3,
+  steel: 4,
+};
 
 export default function App() {
   const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -219,6 +231,10 @@ export default function App() {
   const [activePanelTab, setActivePanelTab] = useState<PanelSectionKey | null>(() =>
     typeof window !== 'undefined' && window.innerHeight <= 560 ? null : 'template'
   );
+  const [renderedPanelTab, setRenderedPanelTab] = useState<PanelSectionKey>('template');
+  useEffect(() => {
+    if (activePanelTab !== null) setRenderedPanelTab(activePanelTab);
+  }, [activePanelTab]);
   const togglePanelTab = (key: PanelSectionKey) =>
     setActivePanelTab((prev) => (prev === key ? null : key));
   const prevOutcomeRef = useRef<BridgeTelemetry['outcome']>('idle');
@@ -1616,8 +1632,12 @@ export default function App() {
           </div>
         )}
 
-        {/* 2×2 Pictorial Build Matrix + Active Option Drawer (collapses during Drive Test) */}
-        {(isBuild || spotlightLab) && (
+        {/* 2×2 Pictorial Build Matrix + Active Option Drawer (smooth sliding collapse on Drive Test) */}
+        <div
+          className={`controls-panel-collapse ${isBuild || spotlightLab ? 'open' : ''}`}
+          aria-hidden={!(isBuild || spotlightLab)}
+        >
+        <div className="controls-panel-collapse-inner">
         <aside
           className={`controls-panel glass ${spotlightLab ? 'spotlight-active' : ''}`}
           aria-label="Bridge Engineering Controls"
@@ -1720,30 +1740,34 @@ export default function App() {
             </button>
           </div>
 
-          {activePanelTab && (
-            <div className="matrix-drawer" role="tabpanel">
-              <div className="matrix-drawer-head">
-                <span>
-                  {activePanelTab === 'template'
-                    ? '1 · Bridge Template'
-                    : activePanelTab === 'buildMat'
-                    ? '2 · Build Material'
-                    : activePanelTab === 'deckMat'
-                    ? '3 · Deck Material'
-                    : '4 · Support Points'}
-                </span>
-                <button
-                  type="button"
-                  className="matrix-drawer-close"
-                  onClick={() => setActivePanelTab(null)}
-                  aria-label="Collapse section"
-                  title="Collapse"
-                >
-                  ×
-                </button>
-              </div>
+          <div
+            className={`matrix-drawer-collapse ${activePanelTab ? 'open' : ''}`}
+            aria-hidden={!activePanelTab}
+          >
+            <div className="matrix-drawer-inner">
+              <div className="matrix-drawer" role="tabpanel">
+                <div className="matrix-drawer-head">
+                  <span>
+                    {renderedPanelTab === 'template'
+                      ? '1 · Bridge Template'
+                      : renderedPanelTab === 'buildMat'
+                      ? '2 · Build Material'
+                      : renderedPanelTab === 'deckMat'
+                      ? '3 · Deck Material'
+                      : '4 · Support Points'}
+                  </span>
+                  <button
+                    type="button"
+                    className="matrix-drawer-close"
+                    onClick={() => setActivePanelTab(null)}
+                    aria-label="Collapse section"
+                    title="Collapse"
+                  >
+                    ×
+                  </button>
+                </div>
 
-              {activePanelTab === 'template' && (
+                {renderedPanelTab === 'template' && (
                 <>
                   <div className="btn-grid">
                     {CAREER_TEMPLATE_OPTIONS.map((tpl) => {
@@ -1800,7 +1824,7 @@ export default function App() {
                 </>
               )}
 
-              {activePanelTab === 'buildMat' && (
+              {renderedPanelTab === 'buildMat' && (
                 <>
                   <div className="scope-seg" data-demo="scope-seg" role="group" aria-label="Material apply scope">
                     {(
@@ -1834,6 +1858,7 @@ export default function App() {
                           data-demo={`mat-${m.id}`}
                           className={`chip-btn mat-chip ${activeTool === m.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
                           onClick={() => handleToolSelect(m.id)}
+                          title={`${m.name} · ${m.behaviorTag}`}
                         >
                           <MaterialSwatchIcon kind={m.id} />
                           <span className="chip-big-cost">
@@ -1844,11 +1869,12 @@ export default function App() {
                           <div className="chip-meter-row">
                             <span className="chip-name">{m.shortName}</span>
                             <span className="mini-str-pips" aria-hidden="true">
-                              {[1, 2, 3, 4].map((p) => (
+                              {[1, 2, 3, 4, 5].map((p) => (
                                 <i key={p} className={p <= (MEMBER_STRENGTH[m.id] ?? 2) ? 'on' : ''} />
                               ))}
                             </span>
                           </div>
+                          <span className="chip-behavior-tag">{m.behaviorTag}</span>
                         </button>
                       );
                     })}
@@ -1864,8 +1890,8 @@ export default function App() {
                 </>
               )}
 
-              {activePanelTab === 'deckMat' && (
-                <div className="btn-grid cols-3">
+              {renderedPanelTab === 'deckMat' && (
+                <div className="btn-grid">
                   {DECK_MATERIAL_LIST.map((m) => {
                     const unlocked = gameMode === 'sandbox' || isDeckMaterialUnlocked(career, m.id);
                     const shopId = getDeckMaterialShopId(m.id);
@@ -1877,27 +1903,30 @@ export default function App() {
                         data-demo={`deck-${m.id}`}
                         className={`chip-btn mat-chip ${deckMaterialId === m.id ? 'active' : ''} ${!unlocked ? 'locked' : ''}`}
                         onClick={() => handleDeckMaterial(m.id)}
+                        title={`${m.name} · ${m.behaviorTag}`}
                       >
                         <DeckSwatchIcon kind={m.id} compact />
                         <span className="chip-big-cost sm">
                           {unlocked
                             ? `$${deckTotal.toLocaleString()}`
-                            : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(0)}k`}
+                            : `🔒 $${((shopItem?.price ?? 0) / 1000).toFixed(1)}k`}
                         </span>
-                        <div className="chip-name">{m.name.split(' ')[0]}</div>
-                        <span className="mini-str-pips" aria-hidden="true">
-                          {[1, 2, 3].map((p) => (
-                            <i key={p} className={p <= (DECK_STRENGTH[m.id] ?? 1) ? 'on' : ''} />
-                          ))}
-                        </span>
-                        {unlocked && <div className="chip-sub">${m.costPerM}/m</div>}
+                        <div className="chip-meter-row">
+                          <span className="chip-name">{m.name.split(' ')[0]}</span>
+                          <span className="mini-str-pips" aria-hidden="true">
+                            {[1, 2, 3, 4].map((p) => (
+                              <i key={p} className={p <= (DECK_STRENGTH[m.id] ?? 1) ? 'on' : ''} />
+                            ))}
+                          </span>
+                        </div>
+                        <span className="chip-behavior-tag">{m.behaviorTag}</span>
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              {activePanelTab === 'stations' && (
+              {renderedPanelTab === 'stations' && (
                 <>
                   <div className="supports-preview-box">
                     <SupportsPreviewSvg count={stationCount + 1} />
@@ -1960,12 +1989,15 @@ export default function App() {
                   </div>
                 </>
               )}
+              </div>
             </div>
-          )}
+          </div>
         </aside>
-        )}
+        </div>
+        </div>
 
-        {isBuild && (
+        <div className={`left-action-collapse ${isBuild ? 'open' : ''}`} aria-hidden={!isBuild}>
+          <div className="left-action-collapse-inner">
           <div className="left-action-row glass">
             <button
               className="glass-btn-primary left-drive-btn"
@@ -1996,7 +2028,8 @@ export default function App() {
               </button>
             )}
           </div>
-        )}
+          </div>
+        </div>
       </div>
       )}
 
@@ -2777,7 +2810,7 @@ export default function App() {
             </div>
             <h2 id="shop-title" className="collapse-title">Upgrade Your Engineering Firm</h2>
             <p className="collapse-copy">
-              Invest contract profits in stronger materials and long-span templates. Timber, Concrete, Pier &amp; Warren Truss are included free.
+              Invest contract profits in stronger materials and long-span templates. Timber, RC Pier, RC Slab &amp; Warren Truss are included free.
             </p>
             <div className="shop-sections">
               {(() => {
@@ -2843,7 +2876,7 @@ export default function App() {
                             <span className="shop-zone-index">02</span>
                             <span className="shop-section-title">Build Materials</span>
                           </span>
-                          <span className="shop-section-note">Timber &amp; Pier included</span>
+                          <span className="shop-section-note">Timber &amp; RC Pier included</span>
                         </div>
                         <div className="shop-grid-2">{materialItems.map(renderShopCard)}</div>
                       </section>
@@ -2853,7 +2886,7 @@ export default function App() {
                             <span className="shop-zone-index">03</span>
                             <span className="shop-section-title">Roadway Deck</span>
                           </span>
-                          <span className="shop-section-note">Timber &amp; Concrete included</span>
+                          <span className="shop-section-note">Timber &amp; RC Slab included</span>
                         </div>
                         <div className="shop-grid-1">{deckItems.map(renderShopCard)}</div>
                       </section>

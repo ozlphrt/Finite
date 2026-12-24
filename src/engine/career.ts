@@ -23,8 +23,11 @@ export const EMERGENCY_LOAN_THRESHOLD = 1500;
 export type GameMode = 'career' | 'sandbox';
 
 export type CareerShopItemId =
+  | 'mat:masonry'
   | 'mat:steel'
+  | 'mat:corten'
   | 'mat:cable'
+  | 'deck:composite'
   | 'deck:steel'
   | 'tpl:pratt'
   | 'tpl:howe'
@@ -156,8 +159,18 @@ export const CAREER_SHOP_ITEMS: CareerShopItem[] = [
     bestFor: 'Widest Crossings',
   },
   {
+    id: 'mat:masonry',
+    name: 'Cut Granite',
+    category: 'material',
+    price: 5500,
+    description: 'Dressed stone blocks with massive compression power for cliff arches — avoid tension.',
+    badge: 'Build Mat',
+    strength: 3,
+    bestFor: '4.5× Comp Arch',
+  },
+  {
     id: 'mat:steel',
-    name: 'Steel Struts',
+    name: 'A36 Carbon Steel',
     category: 'material',
     price: 9000,
     description: 'Heavy-duty metal beams — 3× stronger than wood for longer spans.',
@@ -167,7 +180,7 @@ export const CAREER_SHOP_ITEMS: CareerShopItem[] = [
   },
   {
     id: 'mat:cable',
-    name: 'Steel Cables',
+    name: 'Braided Wire Rope',
     category: 'material',
     price: 15000,
     description: 'Long braided steel ropes that pull up the road from tall towers.',
@@ -176,8 +189,28 @@ export const CAREER_SHOP_ITEMS: CareerShopItem[] = [
     bestFor: '16 m Reach',
   },
   {
+    id: 'mat:corten',
+    name: 'HSS Corten Steel',
+    category: 'material',
+    price: 18000,
+    description: 'Weathering high-strength alloy box girders that resist buckling on 9 m heavy struts.',
+    badge: 'Build Mat',
+    strength: 5,
+    bestFor: '1.5× Alloy Box',
+  },
+  {
+    id: 'deck:composite',
+    name: 'Composite Deck',
+    category: 'deck',
+    price: 12500,
+    description: 'Concrete roadway bonded to steel plate girders — ideal bridge between RC and Steel.',
+    badge: 'Deck',
+    strength: 4,
+    bestFor: 'RC + Steel Girder',
+  },
+  {
     id: 'deck:steel',
-    name: 'Steel Deck',
+    name: 'Orthotropic Steel',
     category: 'deck',
     price: 20000,
     description: 'Armored steel roadway built to carry 26–34 t semis and cranes.',
@@ -446,8 +479,8 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     constraint: {
       clearance: 'under-only',
       label: 'Helipad Approach',
-      hint: 'No overhead steel allowed — brace the rift with an under-deck arch.',
-      recommendedUnlock: 'tpl:arch',
+      hint: 'No overhead steel allowed — cut granite excels in arch compression.',
+      recommendedUnlock: 'mat:masonry',
     },
   },
 
@@ -501,8 +534,8 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     constraint: {
       clearance: 'under-only',
       label: 'Overhead Crane Way',
-      hint: 'Gantry cranes swing above the road — support strictly underneath.',
-      recommendedUnlock: 'tpl:howe',
+      hint: 'Gantry cranes swing above — composite deck boosts capacity under strict height.',
+      recommendedUnlock: 'deck:composite',
     },
   },
   {
@@ -829,8 +862,8 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     constraint: {
       clearance: 'under-only',
       label: 'Heavy Airlift Zone',
-      hint: 'Twin cranes with open sky above — stack dual piers with an under-deck truss.',
-      recommendedUnlock: 'tpl:howe',
+      hint: 'Twin cranes with open sky — Corten alloy box struts resist heavy buckling.',
+      recommendedUnlock: 'mat:corten',
     },
   },
   {
@@ -1183,12 +1216,15 @@ export function getShopItem(id: CareerShopItemId): CareerShopItem | undefined {
 }
 
 export function getMemberMaterialShopId(id: MemberMaterialId): CareerShopItemId | null {
+  if (id === 'masonry') return 'mat:masonry';
   if (id === 'steel') return 'mat:steel';
+  if (id === 'corten') return 'mat:corten';
   if (id === 'cable') return 'mat:cable';
   return null;
 }
 
 export function getDeckMaterialShopId(id: DeckMaterialId): CareerShopItemId | null {
+  if (id === 'composite') return 'deck:composite';
   if (id === 'steel') return 'deck:steel';
   return null;
 }

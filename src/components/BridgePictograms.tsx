@@ -305,6 +305,71 @@ export function ShopPictogram({ id }: { id: CareerShopItemId }) {
       );
     }
 
+    case 'mat:masonry': {
+      return (
+        <svg viewBox="0 0 200 72" className="shop-svg" aria-hidden="true">
+          <g transform="translate(20, 20)">
+            <rect x="0" y="0" width="160" height="28" rx="2" fill="#44403c" stroke="#1c1917" strokeWidth="1.2" />
+            {[2, 34, 66, 98, 130].map((x, i) => (
+              <rect
+                key={x}
+                x={x}
+                y="2"
+                width="29"
+                height="24"
+                rx="1"
+                fill={i % 2 === 0 ? '#bdb5aa' : '#a8a095'}
+                stroke="#292524"
+                strokeWidth="0.9"
+              />
+            ))}
+            <line x1="2" y1="4" x2="158" y2="4" stroke="#f5f0e8" strokeWidth="1.4" opacity="0.45" />
+          </g>
+          <rect x="64" y="54" width="72" height="13" rx="6.5" fill="rgba(214,207,199,0.22)" stroke="#d6cfc7" strokeWidth="0.9" />
+          <text x="100" y="63.5" textAnchor="middle" fill="#f5f0e8" fontSize="8" fontWeight="800" fontFamily="ui-monospace, monospace">
+            4.5× COMP ARCH
+          </text>
+        </svg>
+      );
+    }
+
+    case 'mat:corten': {
+      return (
+        <svg viewBox="0 0 200 72" className="shop-svg" aria-hidden="true">
+          <g transform="translate(18, 20)">
+            <rect x="0" y="0" width="164" height="7" rx="1.2" fill="#b4532a" stroke="#1c0d07" strokeWidth="1" />
+            <rect x="0" y="25" width="164" height="7" rx="1.2" fill="#8b3a1d" stroke="#1c0d07" strokeWidth="1" />
+            <rect x="0" y="7" width="164" height="18" fill="#5c2412" />
+            {[22, 52, 82, 112, 142].map((x) => (
+              <rect key={x} x={x} y="7" width="4" height="18" fill="#c2663a" />
+            ))}
+            <line x1="2" y1="1.5" x2="162" y2="1.5" stroke="#fdba74" strokeWidth="1.2" opacity="0.65" />
+          </g>
+          <rect x="62" y="54" width="76" height="13" rx="6.5" fill="rgba(194,89,52,0.28)" stroke="#fb923c" strokeWidth="0.9" />
+          <text x="100" y="63.5" textAnchor="middle" fill="#fed7aa" fontSize="8" fontWeight="800" fontFamily="ui-monospace, monospace">
+            1.5× ALLOY BOX
+          </text>
+        </svg>
+      );
+    }
+
+    case 'deck:composite': {
+      return (
+        <svg viewBox="0 0 200 72" className="shop-svg" aria-hidden="true">
+          <rect x="14" y="21" width="172" height="12" rx="1.5" fill="#cbd5e1" stroke="#334155" strokeWidth="1" />
+          <line x1="16" y1="24" x2="184" y2="24" stroke="#f8fafc" strokeWidth="1.2" opacity="0.7" />
+          <rect x="14" y="33" width="172" height="15" rx="1.5" fill="#1e293b" stroke="#0f172a" strokeWidth="1.2" />
+          <line x1="14" y1="33" x2="186" y2="33" stroke="#93c5fd" strokeWidth="1.5" strokeDasharray="4 4" />
+          {[32, 60, 88, 116, 144, 170].map((x) => (
+            <line key={x} x1={x} y1="34" x2={x} y2="48" stroke="#64748b" strokeWidth="2" />
+          ))}
+          <text x="100" y="61" textAnchor="middle" fill="#bfdbfe" fontSize="7.8" fontWeight="800" fontFamily="ui-monospace, monospace">
+            RC SLAB + STEEL GIRDER
+          </text>
+        </svg>
+      );
+    }
+
     case 'mat:steel': {
       return (
         <svg viewBox="0 0 200 72" className="shop-svg" aria-hidden="true">
@@ -524,6 +589,36 @@ export function MaterialSwatchIcon({
           <circle cx="32.5" cy="13" r="1.2" fill="#e2e8f0" />
         </svg>
       );
+    case 'masonry':
+      return (
+        <svg viewBox="0 0 60 20" className={cls} aria-hidden="true">
+          <rect x="3" y="4" width="54" height="12" rx="1.5" fill="#44403c" stroke="#1c1917" strokeWidth="1" />
+          {[5, 19, 33, 47].map((x, i) => (
+            <rect
+              key={x}
+              x={x}
+              y="5.5"
+              width="12"
+              height="9"
+              rx="0.6"
+              fill={i % 2 === 0 ? '#bdb5aa' : '#9c9388'}
+            />
+          ))}
+          <line x1="5" y1="6.3" x2="55" y2="6.3" stroke="#f5f0e8" strokeWidth="0.9" opacity="0.55" />
+        </svg>
+      );
+    case 'corten':
+      return (
+        <svg viewBox="0 0 60 20" className={cls} aria-hidden="true">
+          <rect x="3" y="3" width="54" height="3.8" rx="0.8" fill="#b4532a" stroke="#1c0d07" strokeWidth="0.9" />
+          <rect x="3" y="13.2" width="54" height="3.8" rx="0.8" fill="#8b3a1d" stroke="#1c0d07" strokeWidth="0.9" />
+          <rect x="3" y="6.8" width="54" height="6.4" fill="#5c2412" />
+          {[14, 29, 44].map((x) => (
+            <rect key={x} x={x} y="6.8" width="2.2" height="6.4" fill="#c2663a" />
+          ))}
+          <line x1="4" y1="4.1" x2="56" y2="4.1" stroke="#fdba74" strokeWidth="0.8" opacity="0.65" />
+        </svg>
+      );
     case 'steel':
       return (
         <svg viewBox="0 0 60 20" className={cls} aria-hidden="true">
@@ -600,6 +695,18 @@ export function DeckSwatchIcon({
           <rect x="3" y="7.2" width="54" height="9" rx="1.2" fill="#cbd5e1" stroke="#475569" strokeWidth="1" />
           {[10, 20, 30, 40, 50].map((x) => (
             <circle key={x} cx={x} cy="12" r="1" fill="#64748b" />
+          ))}
+        </svg>
+      );
+    case 'composite':
+      return (
+        <svg viewBox="0 0 60 20" className={cls} aria-hidden="true">
+          <rect x="3" y="4" width="54" height="3" rx="0.8" fill="#334155" />
+          <rect x="3" y="7" width="54" height="4.5" fill="#cbd5e1" stroke="#475569" strokeWidth="0.8" />
+          <rect x="3" y="11.5" width="54" height="5.2" rx="0.8" fill="#1e293b" stroke="#0f172a" strokeWidth="0.9" />
+          <line x1="4" y1="11.5" x2="56" y2="11.5" stroke="#93c5fd" strokeWidth="0.9" strokeDasharray="3 3" />
+          {[13, 25, 37, 49].map((x) => (
+            <line key={x} x1={x} y1="11.8" x2={x} y2="16.5" stroke="#64748b" strokeWidth="1.2" />
           ))}
         </svg>
       );

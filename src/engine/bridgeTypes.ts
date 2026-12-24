@@ -2,9 +2,9 @@ import type { ElementField, MeshResolution, ReactionVec, VizMode } from './types
 
 export type BridgeMode = 'build' | 'test';
 export type BridgeOutcome = 'idle' | 'running' | 'passed' | 'failed';
-export type BridgeTool = 'steel' | 'timber' | 'cable' | 'pier' | 'erase';
-export type MemberMaterialId = 'steel' | 'timber' | 'cable' | 'pier';
-export type DeckMaterialId = 'timber' | 'concrete' | 'steel';
+export type BridgeTool = MemberMaterialId | 'erase';
+export type MemberMaterialId = 'timber' | 'masonry' | 'pier' | 'steel' | 'corten' | 'cable';
+export type DeckMaterialId = 'timber' | 'concrete' | 'composite' | 'steel';
 export type VehicleKind =
   | 'car'
   | 'pickup'
@@ -35,11 +35,14 @@ export interface MemberMaterialDef {
   density: number; // kg/m^3
   yieldStress: number; // Pa (tension)
   compFactor: number; // multiplier on yieldStress for compression (0 for tension-only cables)
+  bucklingL0: number; // m — slenderness knee length before Johnson-Euler buckling reduces capacity
+  bucklingMin: number; // floor factor on compression capacity for slender struts
   maxLen: number; // m
   costPerM: number; // $/m
   tensionOnly: boolean;
   thicknessPx: number;
   colorHint: string;
+  behaviorTag: string;
 }
 
 export interface DeckMaterialDef {
@@ -52,6 +55,7 @@ export interface DeckMaterialDef {
   displayStressScale: number; // Pa
   costPerM: number; // $/m (for reference)
   colorHint: string;
+  behaviorTag: string;
 }
 
 export interface VehicleSpec {
@@ -263,7 +267,7 @@ export interface BridgeDebris {
   omega: number;
   w: number;
   h: number;
-  kind: 'timber' | 'concrete' | 'steel' | 'cable' | 'dust';
+  kind: 'timber' | 'masonry' | 'concrete' | 'composite' | 'steel' | 'corten' | 'cable' | 'dust';
   age: number;
   maxAge: number;
   splashed: boolean;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { BRIDGE_LEVELS } from '../bridgeLevels';
-import { VEHICLE_SPECS } from '../bridgeMaterials';
+import {
+  computeBucklingFactor,
+  DECK_MATERIAL_LIST,
+  MEMBER_MATERIAL_LIST,
+  MEMBER_MATERIALS,
+  VEHICLE_SPECS,
+} from '../bridgeMaterials';
 import { BridgeWorld } from '../bridgeWorld';
 import {
   BONUS_TOLL_SCALE,
@@ -919,5 +925,66 @@ describe('Engineering Career Economy & Progression', () => {
     expect(world.isTemplateAllowed('suspension')).toBe(true);
     expect(world.addMember(0, -0.5, 0, -2.5, 'timber')).toBe(false);
     expect(world.addMember(0, 0, 0, 3.0, 'timber')).toBe(true);
+  });
+
+  it('models Johnson-Euler buckling, RC/granite tension-compression asymmetry, and all 6+4 materials cleanly', () => {
+    // Stocky members have factor 1.0; slender struts decrease smoothly
+    expect(computeBucklingFactor('timber', 2.5)).toBe(1.0);
+    expect(computeBucklingFactor('cable', 12.0)).toBe(1.0);
+    const tim55 = computeBucklingFactor('timber', 5.5);
+    const cor55 = computeBucklingFactor('corten', 5.5);
+    const rc55 = computeBucklingFactor('pier', 5.5);
+    expect(tim55).toBeLessThan(1.0);
+    expect(cor55).toBeGreaterThan(tim55);
+    expect(rc55).toBe(1.0);
+
+    // True compression dominance on RC Pier & Cut Granite
+    expect(MEMBER_MATERIALS.pier.compFactor).toBeGreaterThan(3.0);
+    expect(MEMBER_MATERIALS.masonry.compFactor).toBeGreaterThan(4.0);
+
+    // Physics verification: Granite fractures in tension while surviving equal magnitude compression
+    const world = new BridgeWorld('creek', 'standard');
+    world.applyTemplate('none', false);
+    const mid = world.topStations[Math.round(world.topStations.length / 2)];
+    expect(world.addMember(mid.x, mid.y, mid.x, mid.y + 2.0, 'masonry')).toBe(true);
+    world.breakable = true;
+    world.startTest(false);
+    const bar = world.members[0];
+    const freeNode = world.jointToNode.get(world.freeJoints[0].id)!;
+    const baseY = world.pos[freeNode * 2 + 1];
+    // Compress by 2.0 mm (~5.2 MPa < 14.4 MPa compressive limit) -> must survive!
+    world.pos[freeNode * 2 + 1] = baseY - 0.0020;
+    world.substep(1 / 120, true);
+    expect(bar.broken).toBe(false);
+    expect(bar.utilization).toBeLessThan(0.5);
+
+    // Pull in tension by 2.0 mm (~5.2 MPa > 3.2 MPa tensile limit) -> must crack & break!
+    world.pos[freeNode * 2 + 1] = baseY + 0.0020;
+    world.substep(1 / 120, true);
+    expect(bar.broken).toBe(true);
+
+    // All 6 build materials and 4 deck materials simulate stably with finite nodal coordinates
+    expect(MEMBER_MATERIAL_LIST.length).toBe(6);
+    expect(DECK_MATERIAL_LIST.length).toBe(4);
+    for (const dMat of DECK_MATERIAL_LIST) {
+      const w = new BridgeWorld('creek', 'standard');
+      w.setDeckMaterial(dMat.id);
+      w.applyTemplate('warren', false);
+      w.startTest(false);
+      for (let i = 0; i < 15; i++) w.step(1 / 60);
+      for (let i = 0; i < w.pos.length; i++) {
+        expect(Number.isFinite(w.pos[i])).toBe(true);
+      }
+    }
+
+    // Shop gating covers new materials & composite deck
+    const fresh = createInitialCareerState();
+    expect(isMemberMaterialUnlocked(fresh, 'masonry')).toBe(false);
+    expect(isMemberMaterialUnlocked(fresh, 'corten')).toBe(false);
+    expect(isDeckMaterialUnlocked(fresh, 'composite')).toBe(false);
+    const rich = { ...fresh, cash: 50000 };
+    expect(purchaseShopItem(rich, 'mat:masonry').ok).toBe(true);
+    expect(purchaseShopItem(rich, 'mat:corten').ok).toBe(true);
+    expect(purchaseShopItem(rich, 'deck:composite').ok).toBe(true);
   });
 });

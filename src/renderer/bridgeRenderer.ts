@@ -1415,6 +1415,12 @@ function drawBridgeDebris(
       ctx.lineWidth = 1.0;
       ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
       ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+    } else if (d.kind === 'masonry') {
+      ctx.fillStyle = '#a8a29e';
+      ctx.strokeStyle = '#44403c';
+      ctx.lineWidth = 1.1;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
     } else if (d.kind === 'concrete') {
       ctx.fillStyle = '#94a3b8';
       ctx.strokeStyle = '#1e293b';
@@ -1428,6 +1434,20 @@ function drawBridgeDebris(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (d.kind === 'composite') {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h * 0.46);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-w * 0.5, -h * 0.04, w, h * 0.54);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+    } else if (d.kind === 'corten') {
+      ctx.fillStyle = '#9a3412';
+      ctx.strokeStyle = '#fdba74';
+      ctx.lineWidth = 0.85;
+      ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+      ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
     } else if (d.kind === 'steel') {
       ctx.fillStyle = '#64748b';
       ctx.strokeStyle = '#e2e8f0';
@@ -1482,10 +1502,69 @@ function drawDeckMesh(
     ctx.fillStyle = woodPat ?? '#a8672e';
   } else if (mat.id === 'concrete') {
     ctx.fillStyle = concretePat ?? '#94a3b8';
+  } else if (mat.id === 'composite') {
+    ctx.fillStyle = concretePat ?? '#94a3b8';
   } else {
     ctx.fillStyle = '#334155';
   }
   ctx.fill();
+
+  // Authentic two-tier Composite Deck cross-section: concrete slab on top 45%, steel plate girder on bottom 55%
+  if (mat.id === 'composite') {
+    ctx.beginPath();
+    for (let col = 0; col < world.nx; col++) {
+      if (world.columnCollapsed[col]) continue;
+      const eBot = col * world.ny;
+      const eTop = eBot + world.ny - 1;
+      const b0 = el[eBot * 4];
+      const b1 = el[eBot * 4 + 1];
+      const t2 = el[eTop * 4 + 2];
+      const t3 = el[eTop * 4 + 3];
+      const x0b = pos[b0 * 2], y0b = pos[b0 * 2 + 1];
+      const x1b = pos[b1 * 2], y1b = pos[b1 * 2 + 1];
+      const x0m = x0b + (pos[t3 * 2] - x0b) * 0.56;
+      const y0m = y0b + (pos[t3 * 2 + 1] - y0b) * 0.56;
+      const x1m = x1b + (pos[t2 * 2] - x1b) * 0.56;
+      const y1m = y1b + (pos[t2 * 2 + 1] - y1b) * 0.56;
+      ctx.moveTo(originX + x0b * scale, originY - y0b * scale);
+      ctx.lineTo(originX + x1b * scale, originY - y1b * scale);
+      ctx.lineTo(originX + x1m * scale, originY - y1m * scale);
+      ctx.lineTo(originX + x0m * scale, originY - y0m * scale);
+      ctx.closePath();
+    }
+    ctx.fillStyle = '#1e293b';
+    ctx.fill();
+
+    // Silver shear-stud bond seam between concrete deck & steel girder
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    let seamDown = false;
+    for (let col = 0; col < world.nx; col++) {
+      if (world.columnCollapsed[col]) {
+        seamDown = false;
+        continue;
+      }
+      const eBot = col * world.ny;
+      const eTop = eBot + world.ny - 1;
+      const b0 = el[eBot * 4];
+      const b1 = el[eBot * 4 + 1];
+      const t2 = el[eTop * 4 + 2];
+      const t3 = el[eTop * 4 + 3];
+      const x0m = pos[b0 * 2] + (pos[t3 * 2] - pos[b0 * 2]) * 0.56;
+      const y0m = pos[b0 * 2 + 1] + (pos[t3 * 2 + 1] - pos[b0 * 2 + 1]) * 0.56;
+      const x1m = pos[b1 * 2] + (pos[t2 * 2] - pos[b1 * 2]) * 0.56;
+      const y1m = pos[b1 * 2 + 1] + (pos[t2 * 2 + 1] - pos[b1 * 2 + 1]) * 0.56;
+      if (!seamDown) {
+        ctx.moveTo(originX + x0m * scale, originY - y0m * scale);
+        seamDown = true;
+      }
+      ctx.lineTo(originX + x1m * scale, originY - y1m * scale);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   if (world.mode === 'build') {
     // Fast row-batched bevel shading (top lit lip, recessed soffit)
@@ -1620,8 +1699,8 @@ function drawDeckMesh(
   }
 
   // Batched authentic deck-material structural details in BOTH Build & Test modes
-  if (mat.id === 'steel') {
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+  if (mat.id === 'steel' || mat.id === 'composite') {
+    ctx.strokeStyle = mat.id === 'composite' ? 'rgba(148, 163, 184, 0.52)' : 'rgba(226, 232, 240, 0.45)';
     ctx.lineWidth = 1.4;
     const step = Math.max(3, Math.round(world.nx / 12));
     ctx.beginPath();
@@ -1629,7 +1708,10 @@ function drawDeckMesh(
       if (world.columnCollapsed[col] || world.columnCollapsed[col - 1]) continue;
       const nt = world.deckNodeIndex(col, world.ny);
       const nb = world.deckNodeIndex(col, 0);
-      ctx.moveTo(originX + pos[nt * 2] * scale, originY - pos[nt * 2 + 1] * scale);
+      const topFrac = mat.id === 'composite' ? 0.56 : 1.0;
+      const tx = pos[nb * 2] + (pos[nt * 2] - pos[nb * 2]) * topFrac;
+      const ty = pos[nb * 2 + 1] + (pos[nt * 2 + 1] - pos[nb * 2 + 1]) * topFrac;
+      ctx.moveTo(originX + tx * scale, originY - ty * scale);
       ctx.lineTo(originX + pos[nb * 2] * scale, originY - pos[nb * 2 + 1] * scale);
     }
     ctx.stroke();
@@ -2009,7 +2091,7 @@ function drawMembersAndJoints(
     ctx.rotate(ang);
 
     if (mat.id === 'timber') {
-      // Seasoned Douglas-fir / oak beam with procedural wood grain & forged dark-iron bolted straps
+      // Glulam laminated Douglas-fir beam with ply seams, wood grain & forged iron bolted straps
       const h = mat.thicknessPx + 4.5;
       const halfH = h * 0.5;
       ctx.fillStyle = '#2b1406';
@@ -2023,6 +2105,11 @@ function drawMembersAndJoints(
       ctx.fillRect(0, -halfH, len, Math.max(1.4, h * 0.25));
       ctx.fillStyle = 'rgba(45, 20, 4, 0.42)';
       ctx.fillRect(0, halfH - Math.max(1.4, h * 0.24), len, Math.max(1.4, h * 0.24));
+
+      // Horizontal glulam lamination ply lines
+      ctx.fillStyle = 'rgba(66, 28, 7, 0.36)';
+      ctx.fillRect(0, -halfH * 0.34, len, 0.75);
+      ctx.fillRect(0, halfH * 0.28, len, 0.75);
 
       // Crisp dark wood-grain streak dashes along beam length
       ctx.fillStyle = 'rgba(52, 22, 5, 0.48)';
@@ -2054,6 +2141,97 @@ function drawMembersAndJoints(
       ctx.fillRect(boltX - 0.9, halfH * 0.38, 1.8, 1.8);
       ctx.fillRect(len - boltX - 0.9, -halfH * 0.56, 1.8, 1.8);
       ctx.fillRect(len - boltX - 0.9, halfH * 0.38, 1.8, 1.8);
+    } else if (mat.id === 'masonry') {
+      // Dressed ashlar cut-granite masonry blocks with mortar courses & stone keystones
+      const h = mat.thicknessPx + 5.0;
+      const halfH = h * 0.5;
+      ctx.fillStyle = '#292524';
+      ctx.fillRect(0, -halfH - 0.9, len, h + 1.8);
+
+      // Base mortar bed
+      ctx.fillStyle = '#57534e';
+      ctx.fillRect(0, -halfH, len, h);
+
+      // Alternating dressed granite voussoir / ashlar blocks
+      const blockLen = 15;
+      let idx = 0;
+      for (let bx = 1; bx < len - 1; bx += blockLen) {
+        const bw = Math.min(blockLen - 1.5, len - 1 - bx);
+        if (bw <= 1) break;
+        const shade = idx % 3 === 0 ? '#bdb5aa' : idx % 3 === 1 ? '#a8a095' : '#9c9388';
+        ctx.fillStyle = shade;
+        ctx.fillRect(bx, -halfH + 0.8, bw, h - 1.6);
+        // Sunlit top bevel & cool shadowed stone bottom
+        ctx.fillStyle = 'rgba(250, 245, 238, 0.34)';
+        ctx.fillRect(bx, -halfH + 0.8, bw, 2.0);
+        ctx.fillStyle = 'rgba(28, 25, 23, 0.34)';
+        ctx.fillRect(bx, halfH - 2.6, bw, 1.8);
+        idx++;
+      }
+
+      if (world.mode === 'test' && heatAlpha > 0) {
+        ctx.globalAlpha = heatAlpha;
+        ctx.fillStyle = heatColor;
+        ctx.fillRect(0, -halfH, len, h);
+        ctx.globalAlpha = 1;
+      }
+
+      // Chiseled end abutment stone collars
+      const collarW = Math.min(9, len * 0.16);
+      ctx.fillStyle = '#d6cfc7';
+      ctx.fillRect(0, -halfH - 1.6, collarW, h + 3.2);
+      ctx.fillRect(len - collarW, -halfH - 1.6, collarW, h + 3.2);
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 1.0;
+      ctx.strokeRect(0, -halfH - 1.6, collarW, h + 3.2);
+      ctx.strokeRect(len - collarW, -halfH - 1.6, collarW, h + 3.2);
+    } else if (mat.id === 'corten') {
+      // HSS Weathering Corten Steel box girder with stiffener ribs & heavy bolted splice plates
+      const h = mat.thicknessPx + 5.8;
+      const halfH = h * 0.5;
+      const flangeH = Math.max(2.3, h * 0.25);
+      ctx.fillStyle = '#1c0d07';
+      ctx.fillRect(0, -halfH - 0.9, len, h + 1.8);
+
+      // Patinated rust-bronze flanges & deep recessed box web
+      ctx.fillStyle = '#b4532a';
+      ctx.fillRect(0, -halfH, len, flangeH);
+      ctx.fillStyle = '#5c2412';
+      ctx.fillRect(0, -halfH + flangeH, len, h - flangeH * 2);
+      ctx.fillStyle = '#8b3a1d';
+      ctx.fillRect(0, halfH - flangeH, len, flangeH);
+
+      // Specular bronze upper edge highlight
+      ctx.fillStyle = 'rgba(253, 186, 116, 0.42)';
+      ctx.fillRect(0, -halfH, len, 1.1);
+
+      // Welded vertical box-stiffener ribs along the web
+      ctx.fillStyle = 'rgba(194, 102, 58, 0.72)';
+      for (let rx = 14; rx < len - 12; rx += 18) {
+        ctx.fillRect(rx, -halfH + flangeH, 2.0, h - flangeH * 2);
+        ctx.fillStyle = 'rgba(28, 13, 7, 0.55)';
+        ctx.fillRect(rx + 2.0, -halfH + flangeH, 1.0, h - flangeH * 2);
+        ctx.fillStyle = 'rgba(194, 102, 58, 0.72)';
+      }
+
+      if (world.mode === 'test' && heatAlpha > 0) {
+        ctx.globalAlpha = heatAlpha;
+        ctx.fillStyle = heatColor;
+        ctx.fillRect(0, -halfH, len, h);
+        ctx.globalAlpha = 1;
+      }
+
+      // Heavy bolted splice end plates
+      const spW = Math.min(11, len * 0.18);
+      ctx.fillStyle = '#451a0a';
+      ctx.fillRect(0, -halfH - 0.8, spW, h + 1.6);
+      ctx.fillRect(len - spW, -halfH - 0.8, spW, h + 1.6);
+      ctx.fillStyle = '#fed7aa';
+      const bx = Math.max(2.5, spW * 0.5);
+      for (const by of [-halfH * 0.58, 0, halfH * 0.58]) {
+        ctx.fillRect(bx - 0.9, by - 0.9, 1.8, 1.8);
+        ctx.fillRect(len - bx - 0.9, by - 0.9, 1.8, 1.8);
+      }
     } else if (mat.id === 'steel') {
       // Riveted lattice-web structural steel H-girder
       const h = mat.thicknessPx + 5.0;
@@ -2255,7 +2433,7 @@ function drawMembersAndJoints(
     ctx.restore();
   }
 
-  // 4. Machined metallic circular gusset pin hubs (no per-joint gradient allocation)
+  // 4. Machined bolted gusset pin hubs with 4 micro-bolt highlights
   ctx.save();
   ctx.lineWidth = 1.2;
   for (const j of [...world.freeJoints, ...world.deckStationJoints.values()]) {
@@ -2265,16 +2443,22 @@ function drawMembersAndJoints(
     ctx.fillStyle = '#cbd5e1';
     ctx.strokeStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(sx, sy, 5.0, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 5.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = '#475569';
+    for (const [ox, oy] of [[-3.1, -3.1], [3.1, -3.1], [-3.1, 3.1], [3.1, 3.1]] as [number, number][]) {
+      ctx.beginPath();
+      ctx.arc(sx + ox, sy + oy, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.arc(sx, sy, 2.4, 0, Math.PI * 2);
+    ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.76)';
     ctx.beginPath();
-    ctx.arc(sx - 0.8, sy - 0.8, 0.85, 0, Math.PI * 2);
+    ctx.arc(sx - 0.75, sy - 0.75, 0.85, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();

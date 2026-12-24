@@ -2,6 +2,7 @@ import { BRIDGE_LEVELS, buildTemplateMembers, getLevelById } from './bridgeLevel
 import {
   BRIDGE_DECK_THICKNESS,
   BRIDGE_RESOLUTION_PRESETS,
+  computeBucklingFactor,
   DECK_MATERIALS,
   MEMBER_MATERIALS,
   SUPPORT_POINT_COST,
@@ -622,7 +623,7 @@ export class BridgeWorld {
   }
 
   private isCompressionPillar(m: BridgeMember, lookup: Map<number, BridgeJoint>): boolean {
-    if (m.materialId === 'pier') return true;
+    if (m.materialId === 'pier' || m.materialId === 'masonry') return true;
     const ja = lookup.get(m.jointA);
     const jb = lookup.get(m.jointB);
     if (!ja || !jb) return false;
@@ -2384,7 +2385,7 @@ export class BridgeWorld {
         continue;
       }
       const mMat = MEMBER_MATERIALS[m.materialId];
-      const bucklingFactor = m.restLength > 3.8 && !mMat.tensionOnly ? Math.max(0.62, 3.8 / m.restLength) : 1.0;
+      const bucklingFactor = computeBucklingFactor(m.materialId, m.restLength);
       const util =
         m.stress >= 0
           ? m.stress / mMat.yieldStress
@@ -2443,7 +2444,7 @@ export class BridgeWorld {
     wy: number,
     vx: number,
     vy: number,
-    kind: 'timber' | 'concrete' | 'steel' | 'cable',
+    kind: 'timber' | 'masonry' | 'concrete' | 'composite' | 'steel' | 'corten' | 'cable',
     count: number
   ): void {
     const hash = (s: number) => {

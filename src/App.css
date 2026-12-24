@@ -667,7 +667,58 @@ body,
   margin-top: 3px;
 }
 
-/* Collapsible Engineering Panel (Right sidebar on desktop, bottom drawer on mobile) */
+/* Collapsible Engineering Panel with smooth sliding ease-in-out */
+.controls-panel-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  transition:
+    grid-template-rows 320ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 260ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 320ms cubic-bezier(0.4, 0, 0.2, 1);
+  min-height: 0;
+}
+
+.controls-panel-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.controls-panel-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.left-action-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-8px);
+  pointer-events: none;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    transform 280ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.left-action-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.left-action-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 .controls-panel {
   position: static;
   width: 100%;
@@ -679,7 +730,7 @@ body,
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
   pointer-events: auto;
   contain: layout style;
 }
@@ -3964,6 +4015,31 @@ body,
   height: 11px;
 }
 
+/* Smooth sliding ease-in-out collapse/expand for active build matrix drawer */
+.matrix-drawer-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 280ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 220ms cubic-bezier(0.4, 0, 0.2, 1),
+    margin-top 280ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.matrix-drawer-collapse.open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+
+.matrix-drawer-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
 /* Neutral elevated frosted glass separates the active drawer cleanly from the 2×2 matrix */
 .matrix-drawer {
   border-radius: 11px;
@@ -3974,6 +4050,23 @@ body,
   display: flex;
   flex-direction: column;
   gap: 7px;
+  transform: translateY(-8px);
+  transition: transform 280ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.matrix-drawer-collapse.open .matrix-drawer {
+  transform: translateY(0);
+}
+
+.chip-behavior-tag {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: rgba(226, 232, 240, 0.68);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.05;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .matrix-drawer .chip-btn {
@@ -4366,13 +4459,22 @@ body,
     height: 20px;
   }
 
+  .controls-panel-collapse.open {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
   .controls-panel {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding: 5px;
-    gap: 5px;
+    gap: 0;
+  }
+
+  .matrix-drawer-collapse.open {
+    margin-top: 5px;
   }
 
   .build-matrix-grid {
