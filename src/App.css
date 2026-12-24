@@ -3770,15 +3770,28 @@ body,
   flex-shrink: 0;
 }
 
-.progress-pill {
-  font-size: 9px;
-  font-weight: 800;
+.bankroll-done-note {
+  font-size: 9.5px;
+  font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: #e2e8f0;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 1px 6px;
-  border-radius: 999px;
+  color: rgba(226, 232, 240, 0.62);
+  text-transform: none;
+  letter-spacing: 0.02em;
+}
+
+.progress-pill {
+  font-size: 13.5px;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  padding: 5px 10px;
+  border-radius: 9px;
+  margin-left: auto;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.1;
 }
 
 .progress-pill-btn {
@@ -4453,6 +4466,12 @@ body,
 
   .bankroll-value {
     font-size: 15px;
+  }
+
+  .progress-pill {
+    font-size: 11.5px;
+    padding: 3px 8px;
+    border-radius: 7px;
   }
 
   .cash-icon-svg {

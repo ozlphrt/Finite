@@ -1698,18 +1698,13 @@ export default function App() {
           <div className="bankroll-card glass" data-demo="bankroll-card" aria-label="Company bankroll">
             <div className="bankroll-head">
               <span>Company Cash</span>
-              <button
-                type="button"
-                className="progress-pill progress-pill-btn"
-                onClick={() => setContractsModalOpen(true)}
-                title="Browse all 30 contracts & Endless Firm"
-              >
+              <span className="bankroll-done-note">
                 {curatedCompletedCount >= CURATED_CONTRACT_COUNT
                   ? endlessCompletedCount > 0
-                    ? `∞ +${endlessCompletedCount}`
-                    : `∞ ${CURATED_CONTRACT_COUNT}/${CURATED_CONTRACT_COUNT}`
-                  : `✓ ${curatedCompletedCount}/${CURATED_CONTRACT_COUNT}`}
-              </button>
+                    ? `∞ +${endlessCompletedCount} done`
+                    : `✓ ${CURATED_CONTRACT_COUNT}/${CURATED_CONTRACT_COUNT} done`
+                  : `✓ ${curatedCompletedCount}/${CURATED_CONTRACT_COUNT} done`}
+              </span>
             </div>
             <div className="bankroll-row">
               <CashStackIcon />
@@ -1719,6 +1714,17 @@ export default function App() {
               {career.debt > 0 && (
                 <span className="debt-tag">Loan ${career.debt.toLocaleString()}</span>
               )}
+              <button
+                type="button"
+                className="progress-pill progress-pill-btn"
+                onClick={() => setContractsModalOpen(true)}
+                title="Browse all 30 contracts & Endless Firm"
+              >
+                {activeContract.isEndless
+                  ? `∞ LVL ${activeContract.index}`
+                  : `LVL ${activeContract.index}/${CURATED_CONTRACT_COUNT}`}{' '}
+                <span aria-hidden="true">▾</span>
+              </button>
             </div>
           </div>
         )}
@@ -1769,7 +1775,7 @@ export default function App() {
                 <span className={spotlightLab ? 'spotlight-badge' : 'step-num'}>
                   {spotlightLab ? '1' : '2'}
                 </span>
-                <span className="matrix-tile-title">Material</span>
+                <span className="matrix-tile-title">Members</span>
               </span>
               <span className="matrix-tile-cost">
                 {activeTool === 'erase'
@@ -1819,14 +1825,14 @@ export default function App() {
                 <span className={spotlightLab ? 'spotlight-badge' : 'step-num'}>
                   {spotlightLab ? '3' : '4'}
                 </span>
-                <span className="matrix-tile-title">Supports</span>
+                <span className="matrix-tile-title">Nodes</span>
               </span>
               <span className="matrix-tile-cost">
                 ${telemetry.stationsCost.toLocaleString()}
               </span>
               <span className="matrix-tile-sub">
                 <StationsMiniIcon count={stationCount + 1} />
-                <span>{stationCount + 1} pts</span>
+                <span>{stationCount + 1} nodes</span>
               </span>
             </button>
           </div>
@@ -1842,10 +1848,10 @@ export default function App() {
                     {renderedPanelTab === 'template'
                       ? '1 · Bridge Template'
                       : renderedPanelTab === 'buildMat'
-                      ? '2 · Build Material'
+                      ? '2 · Structural Members'
                       : renderedPanelTab === 'deckMat'
-                      ? '3 · Deck Material'
-                      : '4 · Support Points'}
+                      ? '3 · Roadway Deck'
+                      : '4 · Deck Nodes'}
                   </span>
                   <button
                     type="button"
@@ -1917,7 +1923,7 @@ export default function App() {
 
               {renderedPanelTab === 'buildMat' && (
                 <>
-                  <div className="scope-seg" data-demo="scope-seg" role="group" aria-label="Material apply scope">
+                  <div className="scope-seg" data-demo="scope-seg" role="group" aria-label="Member apply scope">
                     {(
                       [
                         ['all', 'All'],
@@ -2027,14 +2033,14 @@ export default function App() {
                       ${((stationCount + 1) * SUPPORT_POINT_COST).toLocaleString()}
                     </strong>
                     <span>
-                      {stationCount + 1} support points · ${SUPPORT_POINT_COST}/pt
+                      {stationCount + 1} deck nodes · ${SUPPORT_POINT_COST}/node
                     </span>
                   </div>
                   <div className="cad-slider-card" data-demo="supports-slider" style={{ marginTop: 0 }}>
                     <div className="cad-slider-head">
                       <span className="cad-slider-label">Spacing</span>
                       <span className="cad-slider-badge">
-                        {stationCount + 1} pts · ${((stationCount + 1) * SUPPORT_POINT_COST).toLocaleString()}
+                        {stationCount + 1} nodes · ${((stationCount + 1) * SUPPORT_POINT_COST).toLocaleString()}
                       </span>
                     </div>
                     <div className="cad-slider-row">
@@ -2043,7 +2049,7 @@ export default function App() {
                         className="cad-step-btn"
                         disabled={stationCount <= 2}
                         onClick={() => handleSupportPoints(stationCount)}
-                        aria-label="Decrease support points"
+                        aria-label="Decrease deck nodes"
                       >
                         −
                       </button>
@@ -2058,14 +2064,14 @@ export default function App() {
                           { '--pct': `${((stationCount - 2) / 14) * 100}%` } as React.CSSProperties
                         }
                         onChange={(e) => handleSupportPoints(Number(e.target.value))}
-                        aria-label="Number of bridge support points"
+                        aria-label="Number of bridge deck nodes"
                       />
                       <button
                         type="button"
                         className="cad-step-btn"
                         disabled={stationCount >= 16}
                         onClick={() => handleSupportPoints(stationCount + 2)}
-                        aria-label="Increase support points"
+                        aria-label="Increase deck nodes"
                       >
                         +
                       </button>
@@ -2162,7 +2168,7 @@ export default function App() {
               {contractMaxBudget !== undefined
                 ? `Cap $${contractMaxBudget.toLocaleString()} · `
                 : ''}
-              Bars ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Pts ${telemetry.stationsCost.toLocaleString()}
+              Members ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Nodes ${telemetry.stationsCost.toLocaleString()}
             </span>
           </div>
           <div className="econ-sep" />
@@ -2226,7 +2232,7 @@ export default function App() {
               ${telemetry.cost.toLocaleString()}
             </strong>
             <span className="econ-sub">
-              Bars ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Pts ${telemetry.stationsCost.toLocaleString()}
+              Members ${telemetry.supportsCost.toLocaleString()} · Deck ${telemetry.deckCost.toLocaleString()} · Nodes ${telemetry.stationsCost.toLocaleString()}
             </span>
           </div>
           <div className="econ-sep" />
@@ -2966,7 +2972,7 @@ export default function App() {
                         <div className="shop-section-head">
                           <span className="shop-section-title-wrap">
                             <span className="shop-zone-index">02</span>
-                            <span className="shop-section-title">Build Materials</span>
+                            <span className="shop-section-title">Structural Members</span>
                           </span>
                           <span className="shop-section-note">Timber &amp; RC Pier included</span>
                         </div>
@@ -3223,7 +3229,7 @@ export default function App() {
                 <span className="spotlight-badge">1</span>
                 <MaterialSwatchIcon kind="steel" compact />
                 <div className="collapse-guide-text">
-                  <strong>Build Material</strong>
+                  <strong>Members</strong>
                   Upgrade bars or drag braces onto weak spans
                 </div>
               </div>
@@ -3241,7 +3247,7 @@ export default function App() {
                 <span className="spotlight-badge">3</span>
                 <StationsMiniIcon count={7} />
                 <div className="collapse-guide-text">
-                  <strong>Support Points</strong>
+                  <strong>Deck Nodes</strong>
                   Add bays to distribute heavy axle loads
                 </div>
               </div>
@@ -3493,7 +3499,7 @@ export default function App() {
                 <span className="collapse-guide-arrow">←</span>
                 <span className="spotlight-badge">1</span>
                 <div className="collapse-guide-text">
-                  <strong>Build Material</strong>
+                  <strong>Members</strong>
                   Switch material or drag new bars onto the bridge
                 </div>
               </div>
@@ -3509,7 +3515,7 @@ export default function App() {
                 <span className="collapse-guide-arrow">←</span>
                 <span className="spotlight-badge">3</span>
                 <div className="collapse-guide-text">
-                  <strong>Support Points</strong>
+                  <strong>Deck Nodes</strong>
                   Tune truss &amp; pier spacing along the span
                 </div>
               </div>
