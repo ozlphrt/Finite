@@ -957,6 +957,17 @@ function formatTonsShort(kg: number): string {
   return `${t % 1 === 0 ? t.toFixed(0) : t.toFixed(1)} t`;
 }
 
+export function getNextLightestConvoyKg(
+  tier: number,
+  usedKinds: VehicleKind[]
+): number | null {
+  if (tier < 2) return null;
+  const used = new Set<VehicleKind>(usedKinds);
+  const remaining = VEHICLE_LIST.filter((v) => !used.has(v.kind));
+  if (remaining.length < tier) return null;
+  return remaining.slice(0, tier).reduce((s, v) => s + v.mass, 0);
+}
+
 /**
  * Computes the exact maximum-earnings set of disjoint `tier`-vehicle convoys
  * whose individual total weights all stay within `maxCapKg`.

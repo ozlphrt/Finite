@@ -2902,73 +2902,81 @@ body,
   flex-shrink: 0;
 }
 
-/* Post-Round Score-Maximizing Coaching Cards (Cash Out & Bonus Collapse modals) */
-.career-modal.wide-coach {
-  width: min(640px, calc(100vw - 24px));
-}
-
-.coach-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.coach-card {
+/* Compact Pictorial In-Game Score Coach Strip (inside Bonus Dock) */
+.coach-strip {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.055);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(15, 23, 38, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
 }
 
-.coach-head {
+.coach-strip-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 
-.coach-head strong {
-  font-size: 12px;
-  font-weight: 800;
-  color: #f8fafc;
-  letter-spacing: 0.02em;
-}
-
-.coach-badge {
-  font-size: 10.5px;
+.coach-tier-tag {
+  font-size: 11px;
   font-weight: 800;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  padding: 2px 9px;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 2px 8px;
   border-radius: 999px;
 }
 
-.coach-badge.missed {
-  background: rgba(245, 158, 11, 0.18);
-  border: 1px solid rgba(251, 191, 36, 0.45);
+.coach-delta-pill {
+  font-size: 12px;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.02em;
+  padding: 2px 10px;
+  border-radius: 999px;
+}
+
+.coach-delta-pill.more {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.52);
   color: #fde68a;
 }
 
-.coach-badge.ok {
-  background: rgba(16, 185, 129, 0.18);
-  border: 1px solid rgba(52, 211, 153, 0.45);
+.coach-delta-pill.max {
+  background: rgba(16, 185, 129, 0.20);
+  border: 1px solid rgba(52, 211, 153, 0.50);
   color: #6ee7b7;
 }
 
-.coach-msg {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgba(226, 232, 240, 0.88);
+.coach-cap-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(226, 232, 240, 0.72);
 }
 
-.coach-grid {
+.coach-cap-note {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(226, 232, 240, 0.8);
+}
+
+.coach-strip-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coach-strip-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -2980,43 +2988,55 @@ body,
 
 .coach-col-head {
   font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font-weight: 800;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: rgba(226, 232, 240, 0.65);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(226, 232, 240, 0.68);
 }
 
 .coach-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 7px;
+  gap: 7px;
+  padding: 4px 8px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.10);
 }
 
 .coach-row.best {
-  border-color: rgba(52, 211, 153, 0.34);
-  background: rgba(16, 185, 129, 0.08);
+  border-color: rgba(52, 211, 153, 0.36);
+  background: rgba(16, 185, 129, 0.09);
 }
 
 .coach-row-vehs {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  flex: 1;
   min-width: 0;
   flex-wrap: wrap;
 }
 
-.coach-row-meta {
+.coach-row-ton {
   font-size: 10.5px;
   font-weight: 700;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(226, 232, 240, 0.78);
+  white-space: nowrap;
+}
+
+.coach-row-pay {
+  font-size: 11px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: #f8fafc;
   white-space: nowrap;
-  flex-shrink: 0;
+}
+
+.coach-row.best .coach-row-pay {
+  color: #6ee7b7;
 }
 
 .demo-ctrl-btn {
