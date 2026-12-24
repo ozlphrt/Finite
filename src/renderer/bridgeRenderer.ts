@@ -1534,7 +1534,7 @@ function drawDeckMesh(
         norm = f.vonMises / ref;
       }
 
-      if (opts.vizMode === 'tensionCompression' ? Math.abs(norm) <= 0.14 : norm <= 0.14) continue;
+      if (opts.vizMode === 'tensionCompression' ? Math.abs(norm) <= 0.07 : norm <= 0.07) continue;
 
       const i0 = el[e * 4];
       const i1 = el[e * 4 + 1];
@@ -1578,7 +1578,7 @@ function drawDeckMesh(
     for (let e = 0; e < world.numDeckElems; e++) {
       if (world.deckElemBroken[e]) continue;
       const util = world.deckElemFields[e].utilization;
-      if (util < 0.72 || util >= 0.90) continue;
+      if (util < 0.58 || util >= 0.85) continue;
       anyHigh = true;
       const i0 = el[e * 4];
       const i1 = el[e * 4 + 1];
@@ -1591,8 +1591,8 @@ function drawDeckMesh(
       ctx.closePath();
     }
     if (anyHigh) {
-      ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(255, 130, 32, 0.65)';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
 
@@ -1600,7 +1600,7 @@ function drawDeckMesh(
     ctx.beginPath();
     for (let e = 0; e < world.numDeckElems; e++) {
       if (world.deckElemBroken[e]) continue;
-      if (world.deckElemFields[e].utilization < 0.90) continue;
+      if (world.deckElemFields[e].utilization < 0.85) continue;
       anyYield = true;
       const i0 = el[e * 4];
       const i1 = el[e * 4 + 1];
@@ -1613,8 +1613,8 @@ function drawDeckMesh(
       ctx.closePath();
     }
     if (anyYield) {
-      ctx.strokeStyle = `rgba(255, 38, 72, ${0.52 + 0.48 * yieldPulse})`;
-      ctx.lineWidth = 2.0;
+      ctx.strokeStyle = `rgba(255, 24, 64, ${0.58 + 0.42 * yieldPulse})`;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
   }
@@ -1882,9 +1882,9 @@ function drawMembersAndJoints(
 
     const stressOverlayAlpha = (ratio: number): number => {
       const clamped = Math.min(1, Math.max(0, ratio));
-      if (clamped <= 0.14) return 0;
-      const eff = (clamped - 0.14) / 0.86;
-      return Math.min(0.94, Math.pow(eff, 0.62) * 0.94);
+      if (clamped <= 0.07) return 0;
+      const eff = (clamped - 0.07) / 0.93;
+      return Math.min(0.96, Math.pow(eff, 0.36) * 0.96);
     };
 
     let heatColor = '';
@@ -1909,19 +1909,19 @@ function drawMembersAndJoints(
     }
 
     // Highlight stress warning glow underneath member
-    if (world.mode === 'test' && m.utilization > 0.75) {
+    if (world.mode === 'test' && m.utilization > 0.68) {
       const pulse = 0.4 + 0.6 * Math.abs(Math.sin(opts.timeSec * 10));
-      ctx.strokeStyle = `rgba(255, 42, 78, ${0.38 + 0.48 * pulse})`;
-      ctx.lineWidth = mat.thicknessPx + 11;
+      ctx.strokeStyle = `rgba(255, 32, 68, ${0.42 + 0.48 * pulse})`;
+      ctx.lineWidth = mat.thicknessPx + 12;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(ax, ay);
       ctx.lineTo(bx, by);
       ctx.stroke();
-    } else if (world.mode === 'test' && m.utilization > 0.52) {
-      const glowA = Math.min(0.65, 0.22 + (m.utilization - 0.52) * 1.1);
-      ctx.strokeStyle = `rgba(251, 146, 60, ${glowA})`;
-      ctx.lineWidth = mat.thicknessPx + 8;
+    } else if (world.mode === 'test' && m.utilization > 0.36) {
+      const glowA = Math.min(0.68, 0.24 + (m.utilization - 0.36) * 1.25);
+      ctx.strokeStyle = `rgba(255, 146, 36, ${glowA})`;
+      ctx.lineWidth = mat.thicknessPx + 9;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(ax, ay);
