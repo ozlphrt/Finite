@@ -1303,6 +1303,7 @@ export interface SavedBonusSession {
   bonusTier: number;
   bonusHistoryByTier: Record<number, VehicleKind[][]>;
   maxPassedLoadKg: number;
+  maxPassedByTierKg?: Record<number, number>;
 }
 
 export interface LocalSessionState {
@@ -1448,6 +1449,12 @@ export function loadLocalSession(): LocalSessionState {
               typeof parsed.activeBonus.maxPassedLoadKg === 'number'
                 ? Math.max(0, Math.round(parsed.activeBonus.maxPassedLoadKg))
                 : 0,
+            maxPassedByTierKg:
+              parsed.activeBonus.maxPassedByTierKg &&
+              typeof parsed.activeBonus.maxPassedByTierKg === 'object' &&
+              !Array.isArray(parsed.activeBonus.maxPassedByTierKg)
+                ? parsed.activeBonus.maxPassedByTierKg
+                : undefined,
           }
         : null;
     return {
@@ -2210,15 +2217,42 @@ export function computeFullTierPotential(
 }
 
 /**
+ * Returns the conservative proven load cap for a convoy tier `k`:
+ * considers ONLY proven passes of equal or smaller convoy size (`1×..k×`),
+ * so a spread-out `3×` pass never overestimates what a concentrated `2×` pair can bear.
+ */
+export function getConservativeCapForTier(
+  tier: number,
+  maxPassedByTierKg: Record<number, number> | undefined,
+  fallbackMaxPassedKg = 0
+): number {
+  if (!maxPassedByTierKg || Object.keys(maxPassedByTierKg).length === 0) {
+    return Math.max(0, Math.round(fallbackMaxPassedKg));
+  }
+  let cap = 0;
+  for (let t = 1; t <= tier; t++) {
+    const val = maxPassedByTierKg[t];
+    if (typeof val === 'number' && Number.isFinite(val) && val > cap) {
+      cap = val;
+    }
+  }
+  return Math.max(0, Math.round(cap));
+}
+
+/**
  * Generates score-maximizing post-round coaching comparing the player's choices
  * against the highest-earning disjoint convoy plan within their proven Max Passed limit.
+ * Passing `maxPassedByTierKg` enforces conservative per-tier caps (`1×..k×`).
  */
 export function buildBonusRoundCoaching(
   historyByTier: Record<number, VehicleKind[][]>,
-  maxPassedKg: number,
+  maxPassedKg: number | Record<number, number>,
   collapsedTier?: number
 ): TierCoachingReport[] {
-  const capKg = Math.max(0, Math.round(maxPassedKg));
+  const capForTier = (t: number) =>
+    typeof maxPassedKg === 'number'
+      ? Math.max(0, Math.round(maxPassedKg))
+      : getConservativeCapForTier(t, maxPassedKg);
   const reports: TierCoachingReport[] = [];
 
   const playedTiers = Object.keys(historyByTier)
@@ -2227,6 +2261,7 @@ export function buildBonusRoundCoaching(
     .sort((a, b) => a - b);
 
   for (const tier of playedTiers) {
+    const capKg = capForTier(tier);
     const rawGroups = historyByTier[tier] ?? [];
     const userGroups: ScoredConvoyGroup[] = rawGroups.map((kinds) => {
       const s = summarizeGroup(kinds);
@@ -2277,24 +2312,25 @@ export function buildBonusRoundCoaching(
   }
 
   // If the player cashed out without trying any multi-vehicle convoy, show what 2× Pairs could have earned
-  if (playedTiers.length === 0 && !collapsedTier && capKg > 0) {
-    const opt2 = computeMaxScorePacking(2, capKg);
+  const fallbackCap2 = capForTier(2);
+  if (playedTiers.length === 0 && !collapsedTier && fallbackCap2 > 0) {
+    const opt2 = computeMaxScorePacking(2, fallbackCap2);
     if (opt2.groups.length > 0 && opt2.totalReward > 0) {
       const fullTierPotential =
         opt2.groups.length < 4
-          ? computeFullTierPotential(2, capKg, opt2.totalReward)
+          ? computeFullTierPotential(2, fallbackCap2, opt2.totalReward)
           : null;
       reports.push({
         tier: 2,
         tierLabel: 'Pairs',
-        capKg,
+        capKg: fallbackCap2,
         userGroups: [],
         userReward: 0,
         optimalGroups: opt2.groups,
         optimalReward: opt2.totalReward,
         missedReward: opt2.totalReward,
         fullTierPotential,
-        message: `Before cashing out, you could have earned an extra +$${opt2.totalReward.toLocaleString()} in 2× Pairs — ${opt2.groups.length} safe convoys, all ≤ ${formatTonsShort(capKg)}.`,
+        message: `Before cashing out, you could have earned an extra +$${opt2.totalReward.toLocaleString()} in 2× Pairs — ${opt2.groups.length} safe convoys, all ≤ ${formatTonsShort(fallbackCap2)}.`,
       });
     }
   }

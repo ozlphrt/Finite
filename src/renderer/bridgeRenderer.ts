@@ -2600,6 +2600,7 @@ function drawSiteClearanceZone(
   vp: ViewportTransform,
   world: BridgeWorld
 ): void {
+  if (world.mode !== 'build') return;
   const zone = world.level.clearanceZone;
   if (!zone || zone === 'none') return;
   const halfSpan = world.level.span * 0.5;

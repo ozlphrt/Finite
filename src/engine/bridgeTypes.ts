@@ -234,6 +234,7 @@ export interface BridgeTelemetry {
   activeOnBridgeCount: number;
   passedSoloBonusKinds: VehicleKind[];
   maxPassedConvoyLoadKg: number;
+  maxPassedByTierKg: Record<number, number>;
   activeConvoyLoadKg: number;
   activeOnBridgeLoadKg: number;
   netProfit: number;

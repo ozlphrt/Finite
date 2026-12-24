@@ -135,8 +135,9 @@ export class BridgeWorld {
   bonusTollsEarned = 0;
   passedSoloBonusKinds: VehicleKind[] = [];
   maxPassedConvoyLoadKg = 0;
+  maxPassedByTierKg: Record<number, number> = {};
   private nextLaunchGroupId = 1;
-  private pendingBonusLaunches = new Map<number, { remaining: number; loadKg: number }>();
+  private pendingBonusLaunches = new Map<number, { remaining: number; loadKg: number; tier: number }>();
   tollPopups: BridgeTollPopup[] = [];
   customConvoy: ConvoyEntry[] | null = null;
   autoComboWaves = true;
@@ -205,6 +206,7 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
+    this.maxPassedByTierKg = {};
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.customConvoy = null;
@@ -565,7 +567,7 @@ export class BridgeWorld {
     if (!this.pendingBonusLaunches) this.pendingBonusLaunches = new Map();
     const launchId = (this.nextLaunchGroupId = (this.nextLaunchGroupId || 1) + 1);
     const loadKg = kinds.reduce((sum, k) => sum + VEHICLE_SPECS[k].mass, 0);
-    this.pendingBonusLaunches.set(launchId, { remaining: kinds.length, loadKg });
+    this.pendingBonusLaunches.set(launchId, { remaining: kinds.length, loadKg, tier: kinds.length });
 
     const ordered = [...kinds].sort(
       (a, b) => VEHICLE_SPECS[a].speed - VEHICLE_SPECS[b].speed
@@ -1446,6 +1448,7 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
+    this.maxPassedByTierKg = {};
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.nextSecondaryBreakAt = 0;
@@ -1468,6 +1471,7 @@ export class BridgeWorld {
     this.bonusTollsEarned = 0;
     this.passedSoloBonusKinds = [];
     this.maxPassedConvoyLoadKg = 0;
+    this.maxPassedByTierKg = {};
     this.pendingBonusLaunches?.clear();
     this.tollPopups = [];
     this.nextSecondaryBreakAt = 0;
@@ -2192,10 +2196,15 @@ export class BridgeWorld {
             if (entry.remaining <= 0) {
               this.pendingBonusLaunches.delete(v.launchGroupId);
               this.maxPassedConvoyLoadKg = Math.max(this.maxPassedConvoyLoadKg || 0, entry.loadKg);
+              this.maxPassedByTierKg[entry.tier] = Math.max(
+                this.maxPassedByTierKg[entry.tier] || 0,
+                entry.loadKg
+              );
             }
           }
         } else if (!v.fromConvoy && v.launchGroupId === undefined && this.outcome !== 'failed') {
           this.maxPassedConvoyLoadKg = Math.max(this.maxPassedConvoyLoadKg || 0, spec.mass);
+          this.maxPassedByTierKg[1] = Math.max(this.maxPassedByTierKg[1] || 0, spec.mass);
         }
         if (!v.fromConvoy && !this.autoComboWaves) {
           const mult = v.bonusMultiplier ?? 1;
@@ -2715,6 +2724,10 @@ export class BridgeWorld {
             this.maxPassedConvoyLoadKg || 0,
             maxSingleContractKg
           );
+          this.maxPassedByTierKg[1] = Math.max(
+            this.maxPassedByTierKg[1] || 0,
+            maxSingleContractKg
+          );
         }
       }
     }
@@ -2897,7 +2910,11 @@ export class BridgeWorld {
     return true;
   }
 
-  restoreActiveBonusSession(bonusTollsEarned: number, maxPassedLoadKg: number): void {
+  restoreActiveBonusSession(
+    bonusTollsEarned: number,
+    maxPassedLoadKg: number,
+    maxPassedByTierKg?: Record<number, number>
+  ): void {
     this.savedBlueprint = this.cloneBlueprint();
     this.mode = 'test';
     this.outcome = 'passed';
@@ -2905,7 +2922,14 @@ export class BridgeWorld {
     this.debris = [];
     this.splashes = [];
     this.bonusTollsEarned = Math.max(0, Math.round(bonusTollsEarned));
-    this.maxPassedConvoyLoadKg = Math.max(0, Math.round(maxPassedLoadKg));
+    const roundedMax = Math.max(0, Math.round(maxPassedLoadKg));
+    this.maxPassedConvoyLoadKg = roundedMax;
+    this.maxPassedByTierKg =
+      maxPassedByTierKg && Object.keys(maxPassedByTierKg).length > 0
+        ? { ...maxPassedByTierKg }
+        : roundedMax > 0
+        ? { 1: roundedMax }
+        : {};
     this.pendingBonusLaunches?.clear();
     this.updateFieldsAndReactions(0);
   }
@@ -2955,6 +2979,7 @@ export class BridgeWorld {
       activeOnBridgeCount,
       passedSoloBonusKinds: [...this.passedSoloBonusKinds],
       maxPassedConvoyLoadKg: this.maxPassedConvoyLoadKg || 0,
+      maxPassedByTierKg: { ...this.maxPassedByTierKg },
       activeConvoyLoadKg,
       activeOnBridgeLoadKg,
       netProfit: this.tollsEarned - costBreakdown.totalCost,

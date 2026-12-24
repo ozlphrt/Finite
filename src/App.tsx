@@ -47,6 +47,7 @@ import {
   exportFullSaveBundle,
   getAvailableCountForTier,
   getBonusVehicleToll,
+  getConservativeCapForTier,
   getContractById,
   getContractPayout,
   CAREER_CONTRACTS,
@@ -293,6 +294,7 @@ export default function App() {
             bonusTier: bonusTierRef.current,
             bonusHistoryByTier: bonusHistoryRef.current,
             maxPassedLoadKg: world.maxPassedConvoyLoadKg || 0,
+            maxPassedByTierKg: { ...world.maxPassedByTierKg },
           }
         : null;
     return {
@@ -1030,7 +1032,11 @@ export default function App() {
     if (savedBonus && savedBonus.contractId === targetId) {
       loadCareerContract(targetId, false, undefined, true);
       const world = worldRef.current!;
-      world.restoreActiveBonusSession(savedBonus.bonusPot, savedBonus.maxPassedLoadKg);
+      world.restoreActiveBonusSession(
+        savedBonus.bonusPot,
+        savedBonus.maxPassedLoadKg,
+        savedBonus.maxPassedByTierKg
+      );
       setContractBaseNetProfit(savedBonus.baseNetProfit);
       setBonusUsage(savedBonus.bonusUsage);
       setBonusTier(savedBonus.bonusTier);
@@ -1413,6 +1419,9 @@ export default function App() {
   const activeConvoyLoadKg = telemetry.activeConvoyLoadKg ?? 0;
   const activeOnBridgeLoadKg = telemetry.activeOnBridgeLoadKg ?? 0;
   const maxPassedLoadKg = telemetry.maxPassedConvoyLoadKg ?? 0;
+  const maxPassedByTierKg = telemetry.maxPassedByTierKg ?? {};
+  const tierCapKg = getConservativeCapForTier(bonusTier, maxPassedByTierKg, maxPassedLoadKg);
+  const tierCapLabel = formatLoadTons(tierCapKg);
   maxPassedLoadRef.current = maxPassedLoadKg;
   const maxPassedLoadLabel = formatLoadTons(maxPassedLoadKg);
   const currentTierHistory = bonusHistoryByTier[bonusTier] ?? [];
@@ -1425,14 +1434,16 @@ export default function App() {
     bonusTier >= 2 &&
     currentTierHistory.length >= 1 &&
     activeConvoyLoadKg === 0 &&
-    maxPassedLoadKg > 0 &&
+    tierCapKg > 0 &&
     (!currentTierPlayable ||
-      (currentNextLightestKg !== null && currentNextLightestKg > maxPassedLoadKg));
+      (currentNextLightestKg !== null && currentNextLightestKg > tierCapKg));
+  const coachingCapArg =
+    Object.keys(maxPassedByTierKg).length > 0 ? maxPassedByTierKg : maxPassedLoadKg;
   const activeCoachReport =
     currentTierDone &&
     !dismissedCoachTiers.includes(bonusTier) &&
     (!demoActive || demoScene === 'bonus-coach')
-      ? buildBonusRoundCoaching({ [bonusTier]: currentTierHistory }, maxPassedLoadKg)[0] ?? null
+      ? buildBonusRoundCoaching({ [bonusTier]: currentTierHistory }, coachingCapArg)[0] ?? null
       : null;
   const nextPlayableTier =
     BONUS_CONVOY_TIERS.find((t) => t > bonusTier && isBonusTierPlayable(bonusUsage, t)) ??
@@ -1441,7 +1452,7 @@ export default function App() {
   const isShowingDrivingLoad = stagedLoadKg === 0 && activeConvoyLoadKg > 0;
   const displayLoadKg = isShowingDrivingLoad ? activeConvoyLoadKg : stagedLoadKg;
   const displayLoadLabel = formatLoadTons(displayLoadKg);
-  const displayDeltaKg = displayLoadKg - maxPassedLoadKg;
+  const displayDeltaKg = displayLoadKg - tierCapKg;
   const getConvoyLoadTier = (kg: number) =>
     kg === 0
       ? { color: '#94a3b8', bars: 0 }
@@ -2206,8 +2217,14 @@ export default function App() {
                 <strong>-${estBonusRisk.toLocaleString()}</strong>
               </div>
               <div className="bonus-kpi maxload">
-                <span className="bonus-kpi-label">Max Passed</span>
-                <strong>✓ {maxPassedLoadLabel}</strong>
+                <span className="bonus-kpi-label">
+                  {bonusTier >= 2 && tierCapKg < maxPassedLoadKg
+                    ? `Max ≤ ${bonusTier}×`
+                    : 'Max Passed'}
+                </span>
+                <strong>
+                  ✓ {bonusTier >= 2 && tierCapKg < maxPassedLoadKg ? tierCapLabel : maxPassedLoadLabel}
+                </strong>
               </div>
               {bonusTier === 1 && activeConvoyLoadKg > 0 && (
                 <div className="bonus-kpi driving">
@@ -2287,12 +2304,8 @@ export default function App() {
                       className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
                       data-demo="staging-load"
                       style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
-                      aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
+                      aria-label={`Safe limit ${tierCapLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
                     >
-                      <div className="staging-max-ref">
-                        <span className="staging-load-label">Max Passed</span>
-                        <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
-                      </div>
                       <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
                         <path
                           d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"

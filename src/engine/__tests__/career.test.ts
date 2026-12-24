@@ -25,6 +25,7 @@ import {
   EMERGENCY_LOAN_AMOUNT,
   exportFullSaveBundle,
   getBonusVehicleToll,
+  getConservativeCapForTier,
   getContractById,
   getContractPayout,
   getContractTolls,
@@ -986,5 +987,55 @@ describe('Engineering Career Economy & Progression', () => {
     expect(purchaseShopItem(rich, 'mat:masonry').ok).toBe(true);
     expect(purchaseShopItem(rich, 'mat:corten').ok).toBe(true);
     expect(purchaseShopItem(rich, 'deck:composite').ok).toBe(true);
+  });
+
+  it('caps each coaching tier conservatively using only proven 1x..kx runs', () => {
+    const world = new BridgeWorld('river', 'standard');
+    world.loadBareContract('river', 'concrete', [{ kind: 'bus', delaySec: 0 }], 8);
+    world.applyTemplate('warren', false);
+    world.breakable = false;
+    world.startTest(false);
+
+    // 1) Spread-out 3x convoy: bus (9t) + amb (4.5t) + pickup (3.2t) = 16.7 t
+    const c3 = world.spawnBonusConvoy(['bus', 'ambulance', 'pickup'], 1.5);
+    c3.forEach((v, i) => {
+      v.x = -2 - i * 4;
+      v.prevX = v.x;
+    });
+    for (let f = 0; f < 900; f++) {
+      world.step(1 / 60, 2);
+      if (c3.every((v) => v.passed)) break;
+    }
+    expect(c3.every((v) => v.passed)).toBe(true);
+    expect(world.maxPassedByTierKg[3]).toBe(16700);
+
+    // 2) Concentrated 2x pair: bus (9t) + car (1.5t) = 10.5 t
+    const c2 = world.spawnBonusConvoy(['bus', 'car'], 1.25);
+    c2.forEach((v, i) => {
+      v.x = -2 - i * 3;
+      v.prevX = v.x;
+    });
+    for (let f = 0; f < 900; f++) {
+      world.step(1 / 60, 2);
+      if (c2.every((v) => v.passed)) break;
+    }
+    expect(c2.every((v) => v.passed)).toBe(true);
+    expect(world.maxPassedByTierKg[2]).toBe(10500);
+    expect(world.maxPassedConvoyLoadKg).toBe(16700);
+
+    // Conservative cap for 2x MUST remain 10.5 t (NOT 16.7 t from spread-out 3x!)
+    expect(getConservativeCapForTier(2, world.maxPassedByTierKg)).toBe(10500);
+    expect(getConservativeCapForTier(3, world.maxPassedByTierKg)).toBe(16700);
+
+    const coach2 = buildBonusRoundCoaching(
+      { 2: [['bus', 'car'], ['ambulance', 'pickup']] },
+      world.maxPassedByTierKg
+    )[0];
+    expect(coach2.capKg).toBe(10500);
+    expect(coach2.missedReward).toBe(0);
+
+    // A 16 t solo (1x) pass DOES safely raise the 2x cap to 16 t
+    const raised = { ...world.maxPassedByTierKg, 1: 16000 };
+    expect(getConservativeCapForTier(2, raised)).toBe(16000);
   });
 });
