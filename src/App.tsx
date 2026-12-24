@@ -1160,6 +1160,27 @@ export default function App() {
   const maxPassedLoadKg = telemetry.maxPassedConvoyLoadKg ?? 0;
   maxPassedLoadRef.current = maxPassedLoadKg;
   const maxPassedLoadLabel = formatLoadTons(maxPassedLoadKg);
+  const currentTierHistory = bonusHistoryByTier[bonusTier] ?? [];
+  const currentTierPlayable = isBonusTierPlayable(bonusUsage, bonusTier);
+  const currentNextLightestKg = getNextLightestConvoyKg(bonusTier, bonusUsage[bonusTier] ?? []);
+  const currentTierDone =
+    gameMode === 'career' &&
+    bonusPhaseActive &&
+    !settlementModal &&
+    bonusTier >= 2 &&
+    currentTierHistory.length >= 1 &&
+    activeConvoyLoadKg === 0 &&
+    maxPassedLoadKg > 0 &&
+    (!currentTierPlayable ||
+      (currentNextLightestKg !== null && currentNextLightestKg > maxPassedLoadKg));
+  const activeCoachReport =
+    currentTierDone && !dismissedCoachTiers.includes(bonusTier)
+      ? buildBonusRoundCoaching({ [bonusTier]: currentTierHistory }, maxPassedLoadKg)[0] ?? null
+      : null;
+  const nextPlayableTier =
+    BONUS_CONVOY_TIERS.find((t) => t > bonusTier && isBonusTierPlayable(bonusUsage, t)) ??
+    BONUS_CONVOY_TIERS.find((t) => t !== bonusTier && t > 1 && isBonusTierPlayable(bonusUsage, t)) ??
+    BONUS_CONVOY_TIERS.find((t) => t !== bonusTier && isBonusTierPlayable(bonusUsage, t));
   const isShowingDrivingLoad = stagedLoadKg === 0 && activeConvoyLoadKg > 0;
   const displayLoadKg = isShowingDrivingLoad ? activeConvoyLoadKg : stagedLoadKg;
   const displayLoadLabel = formatLoadTons(displayLoadKg);
@@ -1911,208 +1932,137 @@ export default function App() {
                 <strong>2×, 3×…</strong> above to reuse every vehicle in convoys!
               </span>
             </div>
-          ) : (() => {
-            const tierPlayable = isBonusTierPlayable(bonusUsage, bonusTier);
-            const tierHistory = bonusHistoryByTier[bonusTier] ?? [];
-            const nextLightestKg = getNextLightestConvoyKg(bonusTier, bonusUsage[bonusTier] ?? []);
-            const tierSelectionDone =
-              tierHistory.length >= 1 &&
-              activeConvoyLoadKg === 0 &&
-              maxPassedLoadKg > 0 &&
-              (!tierPlayable || (nextLightestKg !== null && nextLightestKg > maxPassedLoadKg));
-            const coachReport =
-              tierSelectionDone && !dismissedCoachTiers.includes(bonusTier)
-                ? buildBonusRoundCoaching({ [bonusTier]: tierHistory }, maxPassedLoadKg)[0] ?? null
-                : null;
-            const nextPlayableTier = BONUS_CONVOY_TIERS.find(
-              (t) => t !== bonusTier && isBonusTierPlayable(bonusUsage, t)
-            );
-            return (
-              <>
-                {tierPlayable && (
-                  <div className="bonus-staging-bar">
-                    <div className="staging-slots">
-                      {Array.from({ length: bonusTier }).map((_, idx) => {
-                        const pickedKind = stagedBonusVehicles[idx];
-                        if (pickedKind) {
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              className="staging-slot filled"
-                              onClick={() =>
-                                setStagedBonusVehicles((prev) => prev.filter((k) => k !== pickedKind))
-                              }
-                              title={`Remove ${VEHICLE_SPECS[pickedKind].name} (${VEHICLE_SPECS[pickedKind].tonnageLabel})`}
-                            >
-                              <VehiclePictogram kind={pickedKind} maxWidth={26} maxHeight={12} />
-                              <em className="slot-ton">{VEHICLE_SPECS[pickedKind].tonnageLabel}</em>
-                            </button>
-                          );
-                        }
+          ) : (
+            <>
+              {currentTierPlayable ? (
+                <div className="bonus-staging-bar">
+                  <div className="staging-slots">
+                    {Array.from({ length: bonusTier }).map((_, idx) => {
+                      const pickedKind = stagedBonusVehicles[idx];
+                      if (pickedKind) {
                         return (
-                          <span key={idx} className="staging-slot empty">
-                            +{idx + 1}
-                          </span>
+                          <button
+                            key={idx}
+                            type="button"
+                            className="staging-slot filled"
+                            onClick={() =>
+                              setStagedBonusVehicles((prev) => prev.filter((k) => k !== pickedKind))
+                            }
+                            title={`Remove ${VEHICLE_SPECS[pickedKind].name} (${VEHICLE_SPECS[pickedKind].tonnageLabel})`}
+                          >
+                            <VehiclePictogram kind={pickedKind} maxWidth={26} maxHeight={12} />
+                            <em className="slot-ton">{VEHICLE_SPECS[pickedKind].tonnageLabel}</em>
+                          </button>
                         );
-                      })}
-                    </div>
-                    <div className="staging-actions">
-                      <div
-                        className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
-                        data-demo="staging-load"
-                        style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
-                        aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
-                      >
-                        <div className="staging-max-ref">
-                          <span className="staging-load-label">Max Passed</span>
-                          <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
-                        </div>
-                        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
-                          <path
-                            d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"
-                            fill="none"
-                            stroke={displayLoadTier.color}
-                            strokeWidth="1.7"
-                            strokeLinecap="round"
-                          />
-                          <path
-                            d="M3.6 5.4 L12.4 5.4 L14 13.6 L2 13.6 Z"
-                            fill={displayLoadTier.color}
-                          />
-                        </svg>
-                        <div className="staging-load-meta">
-                          <span className="staging-load-label">
-                            {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
-                            {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
-                            {displayLoadKg > 0 && (
-                              <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
-                                {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
-                              </span>
-                            )}
-                          </span>
-                          <strong className="staging-load-val" style={{ color: displayLoadKg > 0 ? displayLoadTier.color : '#94a3b8' }}>
-                            {displayLoadLabel}
-                          </strong>
-                        </div>
-                        <span className="veh-tier-bars" aria-hidden="true">
-                          {[1, 2, 3, 4].map((b) => (
-                            <i
-                              key={b}
-                              style={{
-                                height: 5 + b * 3,
-                                backgroundColor: b <= displayLoadTier.bars ? displayLoadTier.color : 'rgba(148, 163, 184, 0.24)',
-                              }}
-                            />
-                          ))}
+                      }
+                      return (
+                        <span key={idx} className="staging-slot empty">
+                          +{idx + 1}
                         </span>
+                      );
+                    })}
+                  </div>
+                  <div className="staging-actions">
+                    <div
+                      className={`staging-load-box ${displayLoadKg > 0 ? 'active' : ''} ${isShowingDrivingLoad ? 'driving' : ''}`}
+                      data-demo="staging-load"
+                      style={displayLoadKg > 0 ? { borderColor: `${displayLoadTier.color}88` } : undefined}
+                      aria-label={`Max passed load ${maxPassedLoadLabel}, ${isShowingDrivingLoad ? 'driving' : 'convoy'} load ${displayLoadLabel}`}
+                    >
+                      <div className="staging-max-ref">
+                        <span className="staging-load-label">Max Passed</span>
+                        <strong className="staging-max-val">✓ {maxPassedLoadLabel}</strong>
                       </div>
-                      {stagedBonusVehicles.length > 0 && (
-                        <button
-                          type="button"
-                          className="mini-link-btn"
-                          onClick={() => setStagedBonusVehicles([])}
-                        >
-                          Clear
-                        </button>
-                      )}
+                      <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true">
+                        <path
+                          d="M5.4 5.2 A2.6 2.6 0 0 1 10.6 5.2"
+                          fill="none"
+                          stroke={displayLoadTier.color}
+                          strokeWidth="1.7"
+                          strokeLinecap="round"
+                        />
+                        <path
+                          d="M3.6 5.4 L12.4 5.4 L14 13.6 L2 13.6 Z"
+                          fill={displayLoadTier.color}
+                        />
+                      </svg>
+                      <div className="staging-load-meta">
+                        <span className="staging-load-label">
+                          {isShowingDrivingLoad && <i className="staging-live-dot" aria-hidden="true" />}
+                          {isShowingDrivingLoad ? 'Driving' : 'Convoy'}
+                          {displayLoadKg > 0 && (
+                            <span className={`staging-load-delta ${displayDeltaKg > 0 ? 'over' : 'safe'}`}>
+                              {displayDeltaKg > 0 ? `+${formatLoadTons(displayDeltaKg)}` : '✓ OK'}
+                            </span>
+                          )}
+                        </span>
+                        <strong className="staging-load-val" style={{ color: displayLoadKg > 0 ? displayLoadTier.color : '#94a3b8' }}>
+                          {displayLoadLabel}
+                        </strong>
+                      </div>
+                      <span className="veh-tier-bars" aria-hidden="true">
+                        {[1, 2, 3, 4].map((b) => (
+                          <i
+                            key={b}
+                            style={{
+                              height: 5 + b * 3,
+                              backgroundColor: b <= displayLoadTier.bars ? displayLoadTier.color : 'rgba(148, 163, 184, 0.24)',
+                            }}
+                          />
+                        ))}
+                      </span>
+                    </div>
+                    {stagedBonusVehicles.length > 0 && (
                       <button
                         type="button"
-                        className="bonus-launch-btn"
-                        data-demo="send-convoy"
-                        disabled={stagedBonusVehicles.length !== bonusTier}
-                        onClick={handleLaunchStagedConvoy}
+                        className="mini-link-btn"
+                        onClick={() => setStagedBonusVehicles([])}
                       >
-                        {stagedBonusVehicles.length === bonusTier
-                          ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
-                          : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
+                        Clear
                       </button>
-                    </div>
+                    )}
+                    <button
+                      type="button"
+                      className="bonus-launch-btn"
+                      data-demo="send-convoy"
+                      disabled={stagedBonusVehicles.length !== bonusTier}
+                      onClick={handleLaunchStagedConvoy}
+                    >
+                      {stagedBonusVehicles.length === bonusTier
+                        ? `▶ Send ${bonusTier}-Convoy (+$${stagedReward.toLocaleString()} · ${bonusTierMult}×)`
+                        : `Pick ${bonusTier - stagedBonusVehicles.length} more (${stagedBonusVehicles.length}/${bonusTier})`}
+                    </button>
                   </div>
-                )}
-
-                {coachReport && (
-                  <div className="coach-strip" role="region" aria-label="In-game pictorial score coach">
-                    <div className="coach-strip-head">
-                      <span className="coach-tier-tag">
-                        {coachReport.missedReward > 0 ? '💡' : '★'} {bonusTier}×
-                      </span>
-                      <span className={`coach-delta-pill ${coachReport.missedReward > 0 ? 'more' : 'max'}`}>
-                        {coachReport.missedReward > 0
-                          ? `+$${coachReport.missedReward.toLocaleString()} MORE`
-                          : `✓ MAX · +$${coachReport.userReward.toLocaleString()}`}
-                      </span>
-                      <span className="coach-cap-tag">≤ {formatLoadTons(coachReport.capKg)}</span>
-                      <div className="coach-strip-actions">
-                        {nextPlayableTier && (
-                          <button
-                            type="button"
-                            className="glass-btn demo-ctrl-btn"
-                            onClick={() => handleSelectBonusTier(nextPlayableTier)}
-                          >
-                            {nextPlayableTier}× →
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="matrix-drawer-close"
-                          aria-label="Hide coach"
-                          onClick={() =>
-                            setDismissedCoachTiers((prev) =>
-                              prev.includes(bonusTier) ? prev : [...prev, bonusTier]
-                            )
-                          }
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-
-                    {coachReport.optimalGroups.length === 0 ? (
-                      <div className="coach-cap-note">
-                        Lightest {bonusTier}× &gt; {formatLoadTons(coachReport.capKg)}
-                      </div>
-                    ) : (
-                      <div className="coach-strip-grid">
-                        <div className="coach-col">
-                          <span className="coach-col-head">
-                            YOU · +${coachReport.userReward.toLocaleString()}
-                          </span>
-                          {coachReport.userGroups.map((g, i) => (
-                            <div key={i} className="coach-row">
-                              <span className="coach-row-vehs">
-                                {g.vehicles.map((k) => (
-                                  <VehiclePictogram key={k} kind={k} maxWidth={30} maxHeight={13} />
-                                ))}
-                              </span>
-                              <span className="coach-row-ton">{formatLoadTons(g.totalKg)}</span>
-                              <strong className="coach-row-pay">+${g.reward.toLocaleString()}</strong>
-                            </div>
-                          ))}
-                        </div>
-                        <div className="coach-col">
-                          <span className="coach-col-head">
-                            BEST ≤ {formatLoadTons(coachReport.capKg)} · +${coachReport.optimalReward.toLocaleString()}
-                          </span>
-                          {coachReport.optimalGroups.map((g, i) => (
-                            <div key={i} className="coach-row best">
-                              <span className="coach-row-vehs">
-                                {g.vehicles.map((k) => (
-                                  <VehiclePictogram key={k} kind={k} maxWidth={30} maxHeight={13} />
-                                ))}
-                              </span>
-                              <span className="coach-row-ton">{formatLoadTons(g.totalKg)}</span>
-                              <strong className="coach-row-pay">+${g.reward.toLocaleString()}</strong>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
+                </div>
+              ) : (
+                <div className="bonus-tier-done-bar">
+                  <span className="coach-cap-note">✓ {bonusTier}× Done</span>
+                  <div className="coach-strip-actions">
+                    {currentTierDone && (
+                      <button
+                        type="button"
+                        className="glass-btn demo-ctrl-btn"
+                        onClick={() =>
+                          setDismissedCoachTiers((prev) => prev.filter((t) => t !== bonusTier))
+                        }
+                      >
+                        {bonusTier}× Coach
+                      </button>
+                    )}
+                    {nextPlayableTier && (
+                      <button
+                        type="button"
+                        className="glass-btn demo-ctrl-btn"
+                        onClick={() => handleSelectBonusTier(nextPlayableTier)}
+                      >
+                        {nextPlayableTier}× →
+                      </button>
                     )}
                   </div>
-                )}
-              </>
-            );
-          })()}
+                </div>
+              )}
+            </>
+          )}
 
           <div className="bonus-vehicle-row" data-demo="bonus-vehicle-row">
             {VEHICLE_LIST.map((v) => {
@@ -2174,6 +2124,150 @@ export default function App() {
             })}
           </div>
         </div>
+      )}
+
+      {/* Compact High-Legibility In-Game Pictorial Coach Popover */}
+      {activeCoachReport && (
+        <>
+          <div
+            className="modal-scrim"
+            onClick={() =>
+              setDismissedCoachTiers((prev) =>
+                prev.includes(bonusTier) ? prev : [...prev, bonusTier]
+              )
+            }
+            aria-hidden="true"
+          />
+          <div className="coach-modal" role="dialog" aria-modal="true" aria-label="Score coach">
+            <div className="collapse-modal-head">
+              <span className="briefing-pill">
+                {activeCoachReport.missedReward > 0 ? '💡' : '★'} {bonusTier}× Coach · ≤ {formatLoadTons(activeCoachReport.capKg)}
+              </span>
+              <button
+                type="button"
+                className="collapse-close"
+                aria-label="Close coach"
+                onClick={() =>
+                  setDismissedCoachTiers((prev) =>
+                    prev.includes(bonusTier) ? prev : [...prev, bonusTier]
+                  )
+                }
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="coach-hero">
+              <strong className={`coach-hero-val ${activeCoachReport.missedReward > 0 ? 'more' : 'max'}`}>
+                {activeCoachReport.missedReward > 0
+                  ? `+$${activeCoachReport.missedReward.toLocaleString()} more possible`
+                  : `✓ Max Score · +$${activeCoachReport.userReward.toLocaleString()}`}
+              </strong>
+              {activeCoachReport.missedReward > 0 && (
+                <span className="coach-hero-sub">
+                  You +${activeCoachReport.userReward.toLocaleString()} → Best +${activeCoachReport.optimalReward.toLocaleString()}
+                </span>
+              )}
+            </div>
+
+            {activeCoachReport.optimalGroups.length === 0 ? (
+              <div className="coach-combo-row">
+                <span className="coach-combo-ton">
+                  Lightest {bonusTier}× &gt; {formatLoadTons(activeCoachReport.capKg)}
+                </span>
+              </div>
+            ) : activeCoachReport.missedReward === 0 ? (
+              <div className="coach-block">
+                <div className="coach-block-head">
+                  <span>Your Winning Combos</span>
+                  <span>+${activeCoachReport.userReward.toLocaleString()}</span>
+                </div>
+                {activeCoachReport.userGroups.map((g, i) => (
+                  <div key={i} className="coach-combo-row best">
+                    <span className="coach-combo-vehs">
+                      {g.vehicles.map((k) => (
+                        <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
+                      ))}
+                    </span>
+                    <span className="coach-combo-nums">
+                      <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
+                      <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <>
+                <div className="coach-block">
+                  <div className="coach-block-head">
+                    <span>You</span>
+                    <span>+${activeCoachReport.userReward.toLocaleString()}</span>
+                  </div>
+                  {activeCoachReport.userGroups.map((g, i) => (
+                    <div key={i} className="coach-combo-row">
+                      <span className="coach-combo-vehs">
+                        {g.vehicles.map((k) => (
+                          <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
+                        ))}
+                      </span>
+                      <span className="coach-combo-nums">
+                        <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
+                        <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <div className="coach-block">
+                  <div className="coach-block-head">
+                    <span>Best ≤ {formatLoadTons(activeCoachReport.capKg)}</span>
+                    <span>+${activeCoachReport.optimalReward.toLocaleString()}</span>
+                  </div>
+                  {activeCoachReport.optimalGroups.map((g, i) => (
+                    <div key={i} className="coach-combo-row best">
+                      <span className="coach-combo-vehs">
+                        {g.vehicles.map((k) => (
+                          <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
+                        ))}
+                      </span>
+                      <span className="coach-combo-nums">
+                        <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
+                        <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            <div className="coach-actions">
+              {nextPlayableTier && (
+                <button
+                  type="button"
+                  className="glass-btn-primary"
+                  onClick={() => {
+                    setDismissedCoachTiers((prev) =>
+                      prev.includes(bonusTier) ? prev : [...prev, bonusTier]
+                    );
+                    handleSelectBonusTier(nextPlayableTier);
+                  }}
+                >
+                  Try {nextPlayableTier}× Tier →
+                </button>
+              )}
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={() =>
+                  setDismissedCoachTiers((prev) =>
+                    prev.includes(bonusTier) ? prev : [...prev, bonusTier]
+                  )
+                }
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </>
       )}
 
       {/* Toast Notification */}
