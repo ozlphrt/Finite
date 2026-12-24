@@ -189,6 +189,11 @@ export default function App() {
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [career, setCareer] = useState<CareerState>(() => loadCareerState());
   const [briefingOpen, setBriefingOpen] = useState<boolean>(false);
+  const [contractSigned, setContractSigned] = useState<boolean>(false);
+  const [confirmWelcomeReset, setConfirmWelcomeReset] = useState<boolean>(false);
+  const contractLocked = gameMode === 'career' && (briefingOpen || !contractSigned);
+  const contractLockedRef = useRef<boolean>(contractLocked);
+  contractLockedRef.current = contractLocked;
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [shopToast, setShopToast] = useState<string | null>(null);
   const [bonusPhaseActive, setBonusPhaseActive] = useState<boolean>(false);
@@ -517,8 +522,8 @@ export default function App() {
         showGhost: opts.showGhost,
         showReactions: opts.showReactions,
         pointerWorld: pointerWorldRef.current,
-        pointerOverCanvas: pointerOverRef.current,
-        dragStart: dragStartRef.current,
+        pointerOverCanvas: !contractLockedRef.current && pointerOverRef.current,
+        dragStart: contractLockedRef.current ? null : dragStartRef.current,
         timeSec: now * 0.001,
         panelOpen: opts.panelOpen,
         zoom: opts.zoom,
@@ -711,6 +716,10 @@ export default function App() {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const world = worldRef.current!;
     if (world.mode !== 'build') return;
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract before placing materials');
+      return;
+    }
     const w = clientToWorld(e.clientX, e.clientY);
     if (!w) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -728,6 +737,7 @@ export default function App() {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (contractLocked) return;
     const w = clientToWorld(e.clientX, e.clientY);
     if (!w) return;
     pointerWorldRef.current = w;
@@ -744,6 +754,10 @@ export default function App() {
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (contractLocked) {
+      dragStartRef.current = null;
+      return;
     }
     const world = worldRef.current!;
     if (world.mode === 'build' && dragStartRef.current && activeTool !== 'erase') {
@@ -838,6 +852,7 @@ export default function App() {
     setPaused(false);
     setZoom(1.0);
     setBriefingOpen(openBriefing);
+    setContractSigned(!openBriefing || restoredBridge);
     setTelemetry(world.getTelemetry(telemetry.fps));
     return restoredBridge;
   };
@@ -924,6 +939,7 @@ export default function App() {
       setBonusTier(1);
       setStagedBonusVehicles([]);
       ensureCreekBuild();
+      setContractSigned(false);
       setBriefingOpen(true);
       setActivePanelTab(null);
       setTelemetry(world.getTelemetry(telemetryRef.current.fps));
@@ -931,6 +947,7 @@ export default function App() {
     }
 
     setBriefingOpen(false);
+    setContractSigned(true);
 
     if (scene === 'build-template') {
       audioRef.current?.stopAll();
@@ -1054,6 +1071,7 @@ export default function App() {
     audioRef.current?.unlock();
     const fresh = resetCareerState();
     setCareer(fresh);
+    setConfirmWelcomeReset(false);
     setWelcomeOpen(false);
     setGameMode('career');
     loadCareerContract(fresh.activeContractId, true, fresh.careerSeed);
@@ -1103,6 +1121,10 @@ export default function App() {
   };
 
   const handleSupportPoints = (points: number) => {
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract first');
+      return;
+    }
     if (collapseModalOpen) setCollapseModalOpen(false);
     const world = worldRef.current!;
     world.setStationCount(points - 1);
@@ -1113,6 +1135,10 @@ export default function App() {
   };
 
   const handleToolSelect = (tool: BridgeTool) => {
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract first');
+      return;
+    }
     if (gameMode === 'career' && tool !== 'erase' && !isMemberMaterialUnlocked(career, tool)) {
       const shopId = getMemberMaterialShopId(tool);
       const item = shopId ? getShopItem(shopId) : undefined;
@@ -1132,6 +1158,10 @@ export default function App() {
   };
 
   const handleTemplate = (tpl: TemplateId) => {
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract first');
+      return;
+    }
     const world = worldRef.current!;
     if (tpl !== 'none' && !world.isTemplateAllowed(tpl)) {
       const msg = world.getConstraintViolation(tpl);
@@ -1166,6 +1196,10 @@ export default function App() {
   };
 
   const handleStartTest = () => {
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract first');
+      return;
+    }
     const world = worldRef.current!;
     const cap = Number.isFinite(world.level.budget) ? world.level.budget : undefined;
     if (gameMode === 'career' && cap !== undefined && world.getBuildCost() > cap) {
@@ -1221,6 +1255,10 @@ export default function App() {
   };
 
   const handleDeckMaterial = (id: DeckMaterialId) => {
+    if (contractLocked) {
+      showShopHint('✍ Sign the contract first');
+      return;
+    }
     if (gameMode === 'career' && !isDeckMaterialUnlocked(career, id)) {
       const shopId = getDeckMaterialShopId(id);
       const item = shopId ? getShopItem(shopId) : undefined;
@@ -1499,7 +1537,7 @@ export default function App() {
       <canvas
         ref={canvasRef}
         data-demo="fea-canvas"
-        className={`fea-canvas ${isBuild ? (activeTool === 'erase' ? 'mode-supports' : 'mode-drop') : 'mode-test'}`}
+        className={`fea-canvas ${isBuild && !contractLocked ? (activeTool === 'erase' ? 'mode-supports' : 'mode-drop') : 'mode-test'}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -1538,13 +1576,33 @@ export default function App() {
                       })()} · {formatCash(career.cash)}
                     </span>
                   </button>
-                  <button
-                    type="button"
-                    className="glass-btn welcome-btn"
-                    onClick={handleWelcomeNewGame}
-                  >
-                    Start New Game
-                  </button>
+                  {!confirmWelcomeReset ? (
+                    <button
+                      type="button"
+                      className="glass-btn welcome-btn"
+                      onClick={() => setConfirmWelcomeReset(true)}
+                    >
+                      Start New Game
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="glass-btn welcome-btn"
+                        style={{ borderColor: 'rgba(251, 113, 133, 0.55)', color: '#fecdd3' }}
+                        onClick={handleWelcomeNewGame}
+                      >
+                        Confirm Reset
+                      </button>
+                      <button
+                        type="button"
+                        className="glass-btn welcome-btn"
+                        onClick={() => setConfirmWelcomeReset(false)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
@@ -1559,9 +1617,17 @@ export default function App() {
                     type="button"
                     className="glass-btn welcome-btn"
                     disabled
-                    title="No saved career progress yet"
+                    title="No saved career progress found in this browser/URL"
                   >
                     Continue
+                  </button>
+                  <button
+                    type="button"
+                    className="glass-btn welcome-btn"
+                    onClick={() => importInputRef.current?.click()}
+                    title="Restore progress from a finite-save.json backup"
+                  >
+                    Import Save
                   </button>
                 </>
               )}
@@ -1645,8 +1711,8 @@ export default function App() {
 
         {/* 2×2 Pictorial Build Matrix + Active Option Drawer (smooth sliding collapse on Drive Test) */}
         <div
-          className={`controls-panel-collapse ${isBuild || spotlightLab ? 'open' : ''}`}
-          aria-hidden={!(isBuild || spotlightLab)}
+          className={`controls-panel-collapse ${(isBuild || spotlightLab) && !contractLocked ? 'open' : ''}`}
+          aria-hidden={!((isBuild || spotlightLab) && !contractLocked)}
         >
         <div className="controls-panel-collapse-inner">
         <aside
@@ -2007,7 +2073,7 @@ export default function App() {
         </div>
         </div>
 
-        <div className={`left-action-collapse ${isBuild ? 'open' : ''}`} aria-hidden={!isBuild}>
+        <div className={`left-action-collapse ${isBuild && !contractLocked ? 'open' : ''}`} aria-hidden={!(isBuild && !contractLocked)}>
           <div className="left-action-collapse-inner">
           <div className="left-action-row glass">
             <button
@@ -2624,6 +2690,15 @@ export default function App() {
         </>
       )}
 
+      {/* Hidden file input shared by Welcome & Shop Import Save buttons */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={handleImportSaveFile}
+      />
+
       {/* Toast Notification */}
       {shopToast && <div className="career-toast glass">{shopToast}</div>}
 
@@ -2655,14 +2730,16 @@ export default function App() {
               >
                 ▶ Demo
               </button>
-              <button
-                type="button"
-                className="collapse-close"
-                onClick={() => setBriefingOpen(false)}
-                aria-label="Close contract"
-              >
-                ×
-              </button>
+              {contractSigned && (
+                <button
+                  type="button"
+                  className="collapse-close"
+                  onClick={() => setBriefingOpen(false)}
+                  aria-label="Close contract"
+                >
+                  ×
+                </button>
+              )}
             </div>
           </div>
 
@@ -2761,9 +2838,12 @@ export default function App() {
                 type="button"
                 className="glass-btn-primary"
                 data-demo="briefing-start"
-                onClick={() => setBriefingOpen(false)}
+                onClick={() => {
+                  setContractSigned(true);
+                  setBriefingOpen(false);
+                }}
               >
-                ✓ Accept &amp; Build →
+                {contractSigned ? 'Continue Building →' : '✍ Sign & Build →'}
               </button>
               <button
                 type="button"
@@ -2936,13 +3016,6 @@ export default function App() {
                 >
                   Import Save
                 </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept=".json,application/json"
-                  style={{ display: 'none' }}
-                  onChange={handleImportSaveFile}
-                />
                 <span style={{ fontSize: 10, color: 'rgba(226,232,240,0.58)' }}>
                   Auto-saved locally
                 </span>
