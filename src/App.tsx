@@ -38,11 +38,13 @@ import {
   calcBonusMaintenanceBill,
   calcMainCollapseFee,
   CAREER_SHOP_ITEMS,
+  clearSavedBridgeForContract,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
   CURATED_CONTRACT_COUNT,
   EMERGENCY_LOAN_AMOUNT,
   EMERGENCY_LOAN_THRESHOLD,
+  exportFullSaveBundle,
   getAvailableCountForTier,
   getBonusVehicleToll,
   getContractById,
@@ -57,6 +59,7 @@ import {
   getNextLightestConvoyKg,
   getShopItem,
   getTemplateShopId,
+  importFullSaveBundle,
   isBonusTierPlayable,
   isContractUnlocked,
   isDeckMaterialUnlocked,
@@ -65,6 +68,8 @@ import {
   isTemplateUnlocked,
   isVehicleUsedInTier,
   loadCareerState,
+  loadLocalSession,
+  loadSavedBridges,
   makeEndlessContractId,
   markLighterSoloVehiclesCleared,
   parseEndlessIndex,
@@ -72,7 +77,9 @@ import {
   recordBonusConvoyUsage,
   resetCareerState,
   resolveProceduralContract,
+  saveBridgeForContract,
   saveCareerState,
+  saveLocalSession,
   settleBonusCashOut,
   settleBonusCollapse,
   settleMainContractCollapse,
@@ -152,8 +159,11 @@ export default function App() {
   if (!audioRef.current) {
     audioRef.current = new VehicleAudioEngine();
   }
-  const [muted, setMuted] = useState<boolean>(false);
+  const [initialSession] = useState(() => loadLocalSession());
+  const [muted, setMuted] = useState<boolean>(initialSession.muted);
   const [demoActive, setDemoActive] = useState<boolean>(false);
+  const demoActiveRef = useRef<boolean>(false);
+  demoActiveRef.current = demoActive;
   const [demoShowcaseView, setDemoShowcaseView] = useState<boolean>(false);
   const demoShowcaseRef = useRef<boolean>(false);
   demoShowcaseRef.current = demoShowcaseView;
@@ -161,7 +171,8 @@ export default function App() {
   const welcomeOpenRef = useRef<boolean>(true);
   welcomeOpenRef.current = welcomeOpen;
 
-  const [gameMode, setGameMode] = useState<GameMode>('career');
+  const [gameMode, setGameMode] = useState<GameMode>(initialSession.gameMode);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const [career, setCareer] = useState<CareerState>(() => loadCareerState());
   const [briefingOpen, setBriefingOpen] = useState<boolean>(false);
   const [shopOpen, setShopOpen] = useState<boolean>(false);
@@ -228,9 +239,94 @@ export default function App() {
   telemetryRef.current = telemetry;
   const shopToastTimerRef = useRef<number | null>(null);
 
+  const bonusUsageRef = useRef<BonusUsageByTier>(bonusUsage);
+  bonusUsageRef.current = bonusUsage;
+  const mutedRef = useRef<boolean>(muted);
+  mutedRef.current = muted;
+  const zoomRef = useRef<number>(zoom);
+  zoomRef.current = zoom;
+
+  const persistCurrentBridge = useCallback(() => {
+    if (
+      gameModeRef.current !== 'career' ||
+      welcomeOpenRef.current ||
+      demoActiveRef.current ||
+      demoShowcaseRef.current
+    ) {
+      return;
+    }
+    const world = worldRef.current;
+    if (!world) return;
+    saveBridgeForContract(world.level.id, world.exportSetupSnapshot(zoomRef.current));
+  }, []);
+
+  const buildLocalSessionSnapshot = useCallback(() => {
+    const world = worldRef.current;
+    const activeBonus =
+      bonusPhaseRef.current &&
+      gameModeRef.current === 'career' &&
+      world &&
+      !demoActiveRef.current &&
+      !demoShowcaseRef.current
+        ? {
+            contractId: world.level.id,
+            baseNetProfit: baseProfitRef.current,
+            bonusPot: world.bonusTollsEarned,
+            bonusUsage: bonusUsageRef.current,
+            bonusTier: bonusTierRef.current,
+            bonusHistoryByTier: bonusHistoryRef.current,
+            maxPassedLoadKg: world.maxPassedConvoyLoadKg || 0,
+          }
+        : null;
+    return {
+      muted: mutedRef.current,
+      gameMode: gameModeRef.current,
+      activeBonus,
+    };
+  }, []);
+
+  useEffect(() => {
+    audioRef.current?.setMuted(muted);
+  }, [muted]);
+
   useEffect(() => {
     saveCareerState(career);
   }, [career]);
+
+  useEffect(() => {
+    if (welcomeOpen || demoActive || demoShowcaseView) return;
+    saveLocalSession(buildLocalSessionSnapshot());
+  }, [
+    muted,
+    gameMode,
+    bonusPhaseActive,
+    bonusUsage,
+    bonusTier,
+    bonusHistoryByTier,
+    contractBaseNetProfit,
+    telemetry.bonusTollsEarned,
+    telemetry.maxPassedConvoyLoadKg,
+    welcomeOpen,
+    demoActive,
+    demoShowcaseView,
+    buildLocalSessionSnapshot,
+  ]);
+
+  useEffect(() => {
+    const flush = () => {
+      saveCareerState(careerRef.current);
+      persistCurrentBridge();
+      if (!welcomeOpenRef.current && !demoActiveRef.current && !demoShowcaseRef.current) {
+        saveLocalSession(buildLocalSessionSnapshot());
+      }
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+    };
+  }, [persistCurrentBridge, buildLocalSessionSnapshot]);
 
   // When a Solo (1x) bonus vehicle crosses, also clear all lighter vehicles for Solo (1x) only
   const passedSoloKey = telemetry.passedSoloBonusKinds.join(',');
@@ -604,6 +700,7 @@ export default function App() {
 
     if (activeTool === 'erase') {
       world.removeMemberNear(w.x, w.y, 0.5);
+      persistCurrentBridge();
       setTelemetry(world.getTelemetry(telemetry.fps));
       return;
     }
@@ -619,6 +716,7 @@ export default function App() {
     const world = worldRef.current!;
     if (world.mode === 'build' && activeTool === 'erase' && e.buttons === 1) {
       if (world.removeMemberNear(w.x, w.y, 0.45)) {
+        persistCurrentBridge();
         setTelemetry(world.getTelemetry(telemetry.fps));
       }
     }
@@ -636,12 +734,14 @@ export default function App() {
         if (Math.hypot(end.x - start.x, end.y - start.y) < 0.35) {
           const res = world.paintMemberNear(end.x, end.y, activeTool, 0.55);
           if (res.painted) {
+            persistCurrentBridge();
             setTelemetry(world.getTelemetry(telemetry.fps));
           } else if (res.reason) {
             showShopHint(res.reason);
           }
         } else {
           world.addMember(start.x, start.y, end.x, end.y, activeTool);
+          persistCurrentBridge();
           setTelemetry(world.getTelemetry(telemetry.fps));
         }
       }
@@ -677,7 +777,8 @@ export default function App() {
   const loadCareerContract = (
     contractId: string,
     openBriefing = true,
-    seedOverride?: number
+    seedOverride?: number,
+    restoreSaved = true
   ) => {
     clearCollapseGuide();
     audioRef.current?.stopAll();
@@ -695,6 +796,13 @@ export default function App() {
       contract.defaultStations,
       levelOverride
     );
+    let restoredBridge = false;
+    if (restoreSaved && !seedOverride) {
+      const saved = loadSavedBridges()[contract.id];
+      if (saved && world.importSetupSnapshot(saved)) {
+        restoredBridge = saved.members.length > 0;
+      }
+    }
     setContractsModalOpen(false);
     setCareer((prev) => ({
       ...prev,
@@ -708,11 +816,13 @@ export default function App() {
     setZoom(1.0);
     setBriefingOpen(openBriefing);
     setTelemetry(world.getTelemetry(telemetry.fps));
+    return restoredBridge;
   };
 
   const handleRerollSite = () => {
+    clearSavedBridgeForContract(worldRef.current!.level.id);
     const nextSeed = (careerRef.current.careerSeed + 1013904223) >>> 0;
-    loadCareerContract(worldRef.current!.level.id, true, nextSeed);
+    loadCareerContract(worldRef.current!.level.id, true, nextSeed, false);
     showShopHint('🎲 Generated new procedural site & fleet');
   };
 
@@ -873,9 +983,27 @@ export default function App() {
 
   const handleWelcomeContinue = () => {
     audioRef.current?.unlock();
+    const savedSession = loadLocalSession();
+    const savedBonus = savedSession.activeBonus;
+    const targetId = careerRef.current.activeContractId;
+    const hasSavedBridge = (loadSavedBridges()[targetId]?.members?.length ?? 0) > 0;
     setWelcomeOpen(false);
     setGameMode('career');
-    loadCareerContract(careerRef.current.activeContractId, true);
+    if (savedBonus && savedBonus.contractId === targetId) {
+      loadCareerContract(targetId, false, undefined, true);
+      const world = worldRef.current!;
+      world.restoreActiveBonusSession(savedBonus.bonusPot, savedBonus.maxPassedLoadKg);
+      setContractBaseNetProfit(savedBonus.baseNetProfit);
+      setBonusUsage(savedBonus.bonusUsage);
+      setBonusTier(savedBonus.bonusTier);
+      setBonusHistoryByTier(savedBonus.bonusHistoryByTier);
+      setDismissedCoachTiers([]);
+      setStagedBonusVehicles([]);
+      setBonusPhaseActive(true);
+      setTelemetry(world.getTelemetry(telemetry.fps));
+      return;
+    }
+    loadCareerContract(targetId, !hasSavedBridge, undefined, true);
   };
 
   const handleWelcomeNewGame = () => {
@@ -936,6 +1064,7 @@ export default function App() {
     world.setStationCount(points - 1);
     setStationCount(world.stationCount);
     setPaused(false);
+    persistCurrentBridge();
     setTelemetry(world.getTelemetry(telemetry.fps));
   };
 
@@ -952,6 +1081,7 @@ export default function App() {
     if (tool !== 'erase' && materialScope !== 'single') {
       const world = worldRef.current!;
       if (world.applyMemberMaterialToScope(tool, materialScope)) {
+        persistCurrentBridge();
         setTelemetry(world.getTelemetry(telemetry.fps));
       }
     }
@@ -977,6 +1107,7 @@ export default function App() {
         }
       }
     }
+    persistCurrentBridge();
     setTelemetry(world.getTelemetry(telemetry.fps));
   };
 
@@ -989,6 +1120,7 @@ export default function App() {
       return;
     }
     audioRef.current?.unlock();
+    persistCurrentBridge();
     clearCollapseGuide();
     setBriefingOpen(false);
     setShopOpen(false);
@@ -1036,6 +1168,7 @@ export default function App() {
     const world = worldRef.current!;
     world.setDeckMaterial(id);
     setDeckMaterialId(id);
+    persistCurrentBridge();
     setTelemetry(world.getTelemetry(telemetry.fps));
   };
 
@@ -1141,12 +1274,52 @@ export default function App() {
     showShopHint(`+$${EMERGENCY_LOAN_AMOUNT.toLocaleString()} emergency loan added`);
   };
 
+  const handleExportSave = () => {
+    persistCurrentBridge();
+    saveCareerState(careerRef.current);
+    saveLocalSession(buildLocalSessionSnapshot());
+    const bundle = exportFullSaveBundle();
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'finite-save.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showShopHint('✓ Exported finite-save.json');
+  };
+
+  const handleImportSaveFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = importFullSaveBundle(String(reader.result ?? ''));
+      if (!res.ok || !res.career) {
+        showShopHint(res.error ?? 'Import failed');
+        return;
+      }
+      setCareer(res.career);
+      careerRef.current = res.career;
+      const loadedSession = loadLocalSession();
+      setMuted(loadedSession.muted);
+      setGameMode('career');
+      setShopOpen(false);
+      loadCareerContract(res.career.activeContractId, false, undefined, true);
+      showShopHint('✓ Save imported');
+    };
+    reader.readAsText(file);
+  };
+
   const handleResetCareer = () => {
     const fresh = resetCareerState();
     setCareer(fresh);
     setConfirmResetCareer(false);
     setShopOpen(false);
-    loadCareerContract(fresh.activeContractId, true);
+    loadCareerContract(fresh.activeContractId, true, fresh.careerSeed, false);
   };
 
   const isBuild = telemetry.mode === 'build';
@@ -1157,7 +1330,8 @@ export default function App() {
     career.completedContractIds.length > 0 ||
     career.unlockedIds.length > 0 ||
     career.cash !== STARTING_CASH ||
-    career.activeContractId !== 'creek';
+    career.activeContractId !== 'creek' ||
+    Object.keys(loadSavedBridges()).length > 0;
 
   const activeContract = demoActive
     ? getContractById('creek')
@@ -2591,6 +2765,26 @@ export default function App() {
                     </button>
                   </>
                 )}
+                <button type="button" className="chip-btn" onClick={handleExportSave}>
+                  Export Save
+                </button>
+                <button
+                  type="button"
+                  className="chip-btn"
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  Import Save
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={handleImportSaveFile}
+                />
+                <span style={{ fontSize: 10, color: 'rgba(226,232,240,0.58)' }}>
+                  Auto-saved locally
+                </span>
               </div>
               <button type="button" className="shop-done-btn" onClick={() => setShopOpen(false)}>
                 Done

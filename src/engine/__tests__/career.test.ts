@@ -17,6 +17,7 @@ import {
   createInitialBonusUsageForContract,
   createInitialCareerState,
   EMERGENCY_LOAN_AMOUNT,
+  exportFullSaveBundle,
   getBonusVehicleToll,
   getContractById,
   getContractPayout,
@@ -24,17 +25,24 @@ import {
   getConvoySizeMultiplier,
   getEndlessContract,
   getNextContract,
+  importFullSaveBundle,
   isBonusTierPlayable,
   isContractUnlocked,
   isDeckMaterialUnlocked,
   isMemberMaterialUnlocked,
   isTemplateUnlocked,
   isVehicleUsedInTier,
+  loadLocalSession,
+  loadSavedBridges,
   makeEndlessContractId,
   markLighterSoloVehiclesCleared,
   purchaseShopItem,
   recordBonusConvoyUsage,
+  resetCareerState,
   resolveProceduralContract,
+  saveBridgeForContract,
+  saveCareerState,
+  saveLocalSession,
   settleBonusCashOut,
   settleBonusCollapse,
   settleMainContractCollapse,
@@ -116,6 +124,80 @@ describe('Engineering Career Economy & Progression', () => {
 
     // Sanity check direct deterministic lookup matches getNextContract
     expect(getEndlessContract(31, seed).title).toBe(e31.title);
+  });
+
+  it('round-trips bridge blueprints, bonus session resume, and full localStorage save bundles', () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => { store.set(k, String(v)); },
+        removeItem: (k: string) => { store.delete(k); },
+        clear: () => { store.clear(); },
+      },
+    });
+    try {
+      const world = new BridgeWorld('river', 'high');
+      world.setDeckMaterial('concrete');
+      world.setStationCount(6);
+      world.applyTemplate('warren', false);
+      world.applyMemberMaterialToScope('timber', 'top');
+      world.applyMemberMaterialToScope('steel', 'top');
+      const snap = world.exportSetupSnapshot(1.1);
+      const origCost = world.getBuildCost();
+      const origMembers = world.members.length;
+
+      const restored = new BridgeWorld('river', 'high');
+      restored.loadBareContract('river', 'timber', world.activeConvoy, 3);
+      expect(restored.importSetupSnapshot(snap)).toBe(true);
+      expect(restored.deckMaterialId).toBe('concrete');
+      expect(restored.stationCount).toBe(6);
+      expect(restored.members.length).toBe(origMembers);
+      expect(restored.getBuildCost()).toBe(origCost);
+
+      restored.restoreActiveBonusSession(1450, 17500);
+      expect(restored.mode).toBe('test');
+      expect(restored.outcome).toBe('passed');
+      expect(restored.bonusTollsEarned).toBe(1450);
+      expect(restored.maxPassedConvoyLoadKg).toBe(17500);
+
+      const career = { ...createInitialCareerState(), cash: 22500, activeContractId: 'river', completedContractIds: ['creek'] };
+      saveCareerState(career);
+      saveBridgeForContract('river', snap);
+      saveLocalSession({
+        muted: true,
+        gameMode: 'career',
+        activeBonus: {
+          contractId: 'river',
+          baseNetProfit: 9000,
+          bonusPot: 1450,
+          bonusUsage: createEmptyBonusUsage(),
+          bonusTier: 2,
+          bonusHistoryByTier: { 2: [['bus', 'car']] },
+          maxPassedLoadKg: 17500,
+        },
+      });
+
+      const bundleJson = JSON.stringify(exportFullSaveBundle());
+      resetCareerState();
+      expect(Object.keys(loadSavedBridges()).length).toBe(0);
+      expect(loadLocalSession().activeBonus).toBeNull();
+      expect(loadLocalSession().muted).toBe(true);
+
+      const imp = importFullSaveBundle(bundleJson);
+      expect(imp.ok).toBe(true);
+      expect(imp.career?.cash).toBe(22500);
+      expect(loadSavedBridges().river.members.length).toBe(origMembers);
+      expect(loadLocalSession().activeBonus?.bonusPot).toBe(1450);
+      expect(loadLocalSession().activeBonus?.maxPassedLoadKg).toBe(17500);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
   });
 
   it('starts with Timber/Concrete/Pier/Warren free and gates advanced unlocks behind the shop', () => {

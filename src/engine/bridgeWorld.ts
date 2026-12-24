@@ -2675,6 +2675,138 @@ export class BridgeWorld {
     };
   }
 
+  importSetupSnapshot(snapshot: Partial<BridgeSetupSnapshot>): boolean {
+    if (!snapshot || !Array.isArray(snapshot.members)) return false;
+    if (typeof snapshot.span === 'number' && Math.abs(snapshot.span - this.level.span) > 0.25) {
+      return false;
+    }
+    if (this.mode === 'test') this.stopTest();
+
+    if (snapshot.deckMaterialId && snapshot.deckMaterialId in DECK_MATERIALS) {
+      this.deckMaterialId = snapshot.deckMaterialId;
+    }
+    if (typeof snapshot.stationCount === 'number' && Number.isFinite(snapshot.stationCount)) {
+      this.stationCount = Math.max(2, Math.min(16, Math.round(snapshot.stationCount)));
+    }
+    const validTemplates: TemplateId[] = [
+      'none',
+      'pier',
+      'warren',
+      'pratt',
+      'howe',
+      'arch',
+      'tied-arch',
+      'cable-stayed',
+      'suspension',
+    ];
+    if (snapshot.bridgeType && validTemplates.includes(snapshot.bridgeType)) {
+      this.lastTemplate = snapshot.bridgeType;
+    }
+    this.activeTemplate = snapshot.customized
+      ? 'custom'
+      : snapshot.bridgeType && validTemplates.includes(snapshot.bridgeType)
+      ? snapshot.bridgeType
+      : 'custom';
+    this.appliedUniformMaterial =
+      snapshot.memberMaterialOverride && snapshot.memberMaterialOverride in MEMBER_MATERIALS
+        ? snapshot.memberMaterialOverride
+        : null;
+
+    this.deckStationJoints.clear();
+    this.buildDeckMeshAndStations(false);
+    this.buildLevelAnchors();
+    this.nextJointId = 1;
+    this.nextMemberId = 1;
+
+    const newFree: BridgeJoint[] = [];
+    const newMembers: BridgeMember[] = [];
+
+    const resolve = (x: number, y: number, kind: BridgeJoint['kind']): BridgeJoint => {
+      if (kind === 'deck-top' || kind === 'deck-bot') {
+        const list = kind === 'deck-top' ? this.topStations : this.botStations;
+        let best = list[0];
+        let bestD = Infinity;
+        for (const st of list) {
+          const d = Math.hypot(st.x - x, st.y - y);
+          if (d < bestD) {
+            bestD = d;
+            best = st;
+          }
+        }
+        return this.getOrCreateDeckStationJoint(best);
+      }
+      if (kind === 'anchor') {
+        let best = this.anchorJoints[0];
+        let bestD = Infinity;
+        for (const a of this.anchorJoints) {
+          const d = Math.hypot(a.x - x, a.y - y);
+          if (d < bestD) {
+            bestD = d;
+            best = a;
+          }
+        }
+        if (best) return best;
+      }
+      const existing = newFree.find((j) => Math.hypot(j.x - x, j.y - y) < 0.06);
+      if (existing) return existing;
+      const fj: BridgeJoint = { id: this.allocJointId(), x, y, fixed: false, kind: 'free' };
+      newFree.push(fj);
+      return fj;
+    };
+
+    for (const sm of snapshot.members) {
+      if (!sm || !(sm.materialId in MEMBER_MATERIALS)) continue;
+      if (
+        typeof sm.ax !== 'number' ||
+        typeof sm.ay !== 'number' ||
+        typeof sm.bx !== 'number' ||
+        typeof sm.by !== 'number'
+      ) {
+        continue;
+      }
+      const ja = resolve(sm.ax, sm.ay, sm.aKind);
+      const jb = resolve(sm.bx, sm.by, sm.bKind);
+      if (ja.id === jb.id) continue;
+      const L = Math.hypot(jb.x - ja.x, jb.y - ja.y);
+      if (L < 0.05) continue;
+      newMembers.push({
+        id: this.allocMemberId(),
+        jointA: ja.id,
+        jointB: jb.id,
+        materialId: sm.materialId,
+        restLength: L,
+        broken: false,
+        stress: 0,
+        strain: 0,
+        utilization: 0,
+        axialForce: 0,
+        slack: false,
+        breakFlash: 0,
+      });
+    }
+
+    this.freeJoints = newFree;
+    this.members = newMembers;
+    this.undoStack = [];
+    this.savedBlueprint = null;
+    this.pruneOrphanJoints();
+    this.rebuildCoupledSystem();
+    return true;
+  }
+
+  restoreActiveBonusSession(bonusTollsEarned: number, maxPassedLoadKg: number): void {
+    this.savedBlueprint = this.cloneBlueprint();
+    this.mode = 'test';
+    this.outcome = 'passed';
+    this.vehicles = [];
+    this.debris = [];
+    this.splashes = [];
+    this.bonusTollsEarned = Math.max(0, Math.round(bonusTollsEarned));
+    this.maxPassedConvoyLoadKg = Math.max(0, Math.round(maxPassedLoadKg));
+    this.pendingBonusLaunches?.clear();
+    this.updateFieldsAndReactions(0);
+  }
+
   getTelemetry(fps: number): BridgeTelemetry {
     const passedCount = this.vehicles.filter((v) => v.fromConvoy && v.passed).length;
     const costBreakdown = this.getCostBreakdown();

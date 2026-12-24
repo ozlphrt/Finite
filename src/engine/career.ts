@@ -2,6 +2,7 @@ import { getLevelById } from './bridgeLevels';
 import { VEHICLE_LIST, VEHICLE_SPECS } from './bridgeMaterials';
 import type {
   BridgeLevel,
+  BridgeSetupSnapshot,
   ConvoyEntry,
   DeckMaterialId,
   MemberMaterialId,
@@ -10,6 +11,8 @@ import type {
 } from './bridgeTypes';
 
 export const CAREER_STORAGE_KEY = 'finite-career-v1';
+export const BRIDGES_STORAGE_KEY = 'finite-bridges-v1';
+export const SESSION_STORAGE_KEY = 'finite-session-v1';
 export const STARTING_CASH = 4000;
 export const CLEANUP_FEE_RATE = 0.12;
 export const BONUS_MAINTENANCE_RATE = 0.50;
@@ -1035,40 +1038,67 @@ export function createInitialCareerState(): CareerState {
   };
 }
 
+export interface SavedBonusSession {
+  contractId: string;
+  baseNetProfit: number;
+  bonusPot: number;
+  bonusUsage: BonusUsageByTier;
+  bonusTier: number;
+  bonusHistoryByTier: Record<number, VehicleKind[][]>;
+  maxPassedLoadKg: number;
+}
+
+export interface LocalSessionState {
+  muted: boolean;
+  gameMode: GameMode;
+  activeBonus: SavedBonusSession | null;
+}
+
+export interface FullSaveBundle {
+  schemaVersion: 1;
+  exportedAt: string;
+  career: CareerState;
+  bridges: Record<string, BridgeSetupSnapshot>;
+  session: LocalSessionState;
+}
+
+function sanitizeCareerState(parsed: Partial<CareerState>): CareerState {
+  const base = createInitialCareerState();
+  return {
+    cash: typeof parsed.cash === 'number' && Number.isFinite(parsed.cash) ? parsed.cash : base.cash,
+    debt: typeof parsed.debt === 'number' && Number.isFinite(parsed.debt) ? parsed.debt : 0,
+    unlockedIds: Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [],
+    completedContractIds: Array.isArray(parsed.completedContractIds)
+      ? parsed.completedContractIds
+      : [],
+    bestProfitByContract:
+      parsed.bestProfitByContract && typeof parsed.bestProfitByContract === 'object'
+        ? parsed.bestProfitByContract
+        : {},
+    totalEarned: typeof parsed.totalEarned === 'number' ? parsed.totalEarned : 0,
+    totalMaintenancePaid:
+      typeof parsed.totalMaintenancePaid === 'number' ? parsed.totalMaintenancePaid : 0,
+    totalBridgesCollapsed:
+      typeof parsed.totalBridgesCollapsed === 'number' ? parsed.totalBridgesCollapsed : 0,
+    activeContractId:
+      typeof parsed.activeContractId === 'string' &&
+      (CAREER_CONTRACTS.some((c) => c.id === parsed.activeContractId) ||
+        isEndlessContractId(parsed.activeContractId))
+        ? parsed.activeContractId
+        : base.activeContractId,
+    careerSeed:
+      typeof parsed.careerSeed === 'number' && Number.isFinite(parsed.careerSeed)
+        ? parsed.careerSeed >>> 0
+        : base.careerSeed,
+  };
+}
+
 export function loadCareerState(): CareerState {
   try {
     if (typeof localStorage === 'undefined') return createInitialCareerState();
     const raw = localStorage.getItem(CAREER_STORAGE_KEY);
     if (!raw) return createInitialCareerState();
-    const parsed = JSON.parse(raw) as Partial<CareerState>;
-    const base = createInitialCareerState();
-    return {
-      cash: typeof parsed.cash === 'number' && Number.isFinite(parsed.cash) ? parsed.cash : base.cash,
-      debt: typeof parsed.debt === 'number' && Number.isFinite(parsed.debt) ? parsed.debt : 0,
-      unlockedIds: Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [],
-      completedContractIds: Array.isArray(parsed.completedContractIds)
-        ? parsed.completedContractIds
-        : [],
-      bestProfitByContract:
-        parsed.bestProfitByContract && typeof parsed.bestProfitByContract === 'object'
-          ? parsed.bestProfitByContract
-          : {},
-      totalEarned: typeof parsed.totalEarned === 'number' ? parsed.totalEarned : 0,
-      totalMaintenancePaid:
-        typeof parsed.totalMaintenancePaid === 'number' ? parsed.totalMaintenancePaid : 0,
-      totalBridgesCollapsed:
-        typeof parsed.totalBridgesCollapsed === 'number' ? parsed.totalBridgesCollapsed : 0,
-      activeContractId:
-        typeof parsed.activeContractId === 'string' &&
-        (CAREER_CONTRACTS.some((c) => c.id === parsed.activeContractId) ||
-          isEndlessContractId(parsed.activeContractId))
-          ? parsed.activeContractId
-          : base.activeContractId,
-      careerSeed:
-        typeof parsed.careerSeed === 'number' && Number.isFinite(parsed.careerSeed)
-          ? parsed.careerSeed >>> 0
-          : base.careerSeed,
-    };
+    return sanitizeCareerState(JSON.parse(raw) as Partial<CareerState>);
   } catch {
     return createInitialCareerState();
   }
@@ -1083,9 +1113,159 @@ export function saveCareerState(state: CareerState): void {
   }
 }
 
+export function loadSavedBridges(): Record<string, BridgeSetupSnapshot> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(BRIDGES_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return parsed as Record<string, BridgeSetupSnapshot>;
+  } catch {
+    return {};
+  }
+}
+
+export function saveBridgeForContract(contractId: string, snapshot: BridgeSetupSnapshot): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const all = loadSavedBridges();
+    all[contractId] = snapshot;
+    localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function clearSavedBridgeForContract(contractId: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const all = loadSavedBridges();
+    if (!(contractId in all)) return;
+    delete all[contractId];
+    localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(all));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearAllSavedBridges(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(BRIDGES_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadLocalSession(): LocalSessionState {
+  const fallback: LocalSessionState = { muted: false, gameMode: 'career', activeBonus: null };
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<LocalSessionState>;
+    const activeBonus =
+      parsed.activeBonus &&
+      typeof parsed.activeBonus === 'object' &&
+      typeof parsed.activeBonus.contractId === 'string' &&
+      typeof parsed.activeBonus.baseNetProfit === 'number' &&
+      typeof parsed.activeBonus.bonusPot === 'number' &&
+      parsed.activeBonus.bonusUsage &&
+      typeof parsed.activeBonus.bonusUsage === 'object'
+        ? {
+            contractId: parsed.activeBonus.contractId,
+            baseNetProfit: parsed.activeBonus.baseNetProfit,
+            bonusPot: Math.max(0, Math.round(parsed.activeBonus.bonusPot)),
+            bonusUsage: parsed.activeBonus.bonusUsage,
+            bonusTier:
+              typeof parsed.activeBonus.bonusTier === 'number'
+                ? Math.max(1, Math.min(9, Math.round(parsed.activeBonus.bonusTier)))
+                : 1,
+            bonusHistoryByTier:
+              parsed.activeBonus.bonusHistoryByTier &&
+              typeof parsed.activeBonus.bonusHistoryByTier === 'object'
+                ? parsed.activeBonus.bonusHistoryByTier
+                : {},
+            maxPassedLoadKg:
+              typeof parsed.activeBonus.maxPassedLoadKg === 'number'
+                ? Math.max(0, Math.round(parsed.activeBonus.maxPassedLoadKg))
+                : 0,
+          }
+        : null;
+    return {
+      muted: Boolean(parsed.muted),
+      gameMode: parsed.gameMode === 'sandbox' ? 'sandbox' : 'career',
+      activeBonus,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveLocalSession(session: LocalSessionState): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota/privacy mode errors
+  }
+}
+
+export function exportFullSaveBundle(): FullSaveBundle {
+  return {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    career: loadCareerState(),
+    bridges: loadSavedBridges(),
+    session: loadLocalSession(),
+  };
+}
+
+export function importFullSaveBundle(
+  rawJson: string
+): { ok: boolean; career?: CareerState; error?: string } {
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<FullSaveBundle>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.career || typeof parsed.career !== 'object') {
+      return { ok: false, error: 'Invalid save file format' };
+    }
+    const career = sanitizeCareerState(parsed.career);
+    saveCareerState(career);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        if (parsed.bridges && typeof parsed.bridges === 'object' && !Array.isArray(parsed.bridges)) {
+          localStorage.setItem(BRIDGES_STORAGE_KEY, JSON.stringify(parsed.bridges));
+        } else {
+          localStorage.removeItem(BRIDGES_STORAGE_KEY);
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const session: LocalSessionState = parsed.session
+      ? {
+          muted: Boolean(parsed.session.muted),
+          gameMode: parsed.session.gameMode === 'sandbox' ? 'sandbox' : 'career',
+          activeBonus: parsed.session.activeBonus ?? null,
+        }
+      : { muted: loadLocalSession().muted, gameMode: 'career', activeBonus: null };
+    saveLocalSession(session);
+    return { ok: true, career };
+  } catch {
+    return { ok: false, error: 'Could not parse save JSON' };
+  }
+}
+
 export function resetCareerState(): CareerState {
   const fresh = createInitialCareerState();
   saveCareerState(fresh);
+  clearAllSavedBridges();
+  saveLocalSession({
+    muted: loadLocalSession().muted,
+    gameMode: 'career',
+    activeBonus: null,
+  });
   return fresh;
 }
 
