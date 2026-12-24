@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finite-fea-v6';
+const CACHE_NAME = 'finite-fea-v7';
 const APP_SHELL = [
   './',
   './index.html',
