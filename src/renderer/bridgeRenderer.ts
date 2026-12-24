@@ -1443,8 +1443,8 @@ function drawBridgeDebris(
       ctx.lineWidth = 0.8;
       ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
     } else if (d.kind === 'corten') {
-      ctx.fillStyle = '#9a3412';
-      ctx.strokeStyle = '#fdba74';
+      ctx.fillStyle = '#374670';
+      ctx.strokeStyle = '#a5b4fc';
       ctx.lineWidth = 0.85;
       ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
       ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
@@ -2186,32 +2186,32 @@ function drawMembersAndJoints(
       ctx.strokeRect(0, -halfH - 1.6, collarW, h + 3.2);
       ctx.strokeRect(len - collarW, -halfH - 1.6, collarW, h + 3.2);
     } else if (mat.id === 'corten') {
-      // HSS Weathering Corten Steel box girder with stiffener ribs & heavy bolted splice plates
+      // HSS Corten Alloy box girder (cool indigo-titanium palette so warm FEA stress colors pop)
       const h = mat.thicknessPx + 5.8;
       const halfH = h * 0.5;
       const flangeH = Math.max(2.3, h * 0.25);
-      ctx.fillStyle = '#1c0d07';
+      ctx.fillStyle = '#0b1024';
       ctx.fillRect(0, -halfH - 0.9, len, h + 1.8);
 
-      // Patinated rust-bronze flanges & deep recessed box web
-      ctx.fillStyle = '#b4532a';
+      // Indigo-titanium alloy flanges & deep recessed box web
+      ctx.fillStyle = '#4f6294';
       ctx.fillRect(0, -halfH, len, flangeH);
-      ctx.fillStyle = '#5c2412';
+      ctx.fillStyle = '#1d2744';
       ctx.fillRect(0, -halfH + flangeH, len, h - flangeH * 2);
-      ctx.fillStyle = '#8b3a1d';
+      ctx.fillStyle = '#374670';
       ctx.fillRect(0, halfH - flangeH, len, flangeH);
 
-      // Specular bronze upper edge highlight
-      ctx.fillStyle = 'rgba(253, 186, 116, 0.42)';
+      // Specular upper edge highlight
+      ctx.fillStyle = 'rgba(199, 210, 254, 0.50)';
       ctx.fillRect(0, -halfH, len, 1.1);
 
       // Welded vertical box-stiffener ribs along the web
-      ctx.fillStyle = 'rgba(194, 102, 58, 0.72)';
+      ctx.fillStyle = 'rgba(129, 140, 248, 0.72)';
       for (let rx = 14; rx < len - 12; rx += 18) {
         ctx.fillRect(rx, -halfH + flangeH, 2.0, h - flangeH * 2);
-        ctx.fillStyle = 'rgba(28, 13, 7, 0.55)';
+        ctx.fillStyle = 'rgba(11, 16, 36, 0.60)';
         ctx.fillRect(rx + 2.0, -halfH + flangeH, 1.0, h - flangeH * 2);
-        ctx.fillStyle = 'rgba(194, 102, 58, 0.72)';
+        ctx.fillStyle = 'rgba(129, 140, 248, 0.72)';
       }
 
       if (world.mode === 'test' && heatAlpha > 0) {
@@ -2223,10 +2223,10 @@ function drawMembersAndJoints(
 
       // Heavy bolted splice end plates
       const spW = Math.min(11, len * 0.18);
-      ctx.fillStyle = '#451a0a';
+      ctx.fillStyle = '#172038';
       ctx.fillRect(0, -halfH - 0.8, spW, h + 1.6);
       ctx.fillRect(len - spW, -halfH - 0.8, spW, h + 1.6);
-      ctx.fillStyle = '#fed7aa';
+      ctx.fillStyle = '#c7d2fe';
       const bx = Math.max(2.5, spW * 0.5);
       for (const by of [-halfH * 0.58, 0, halfH * 0.58]) {
         ctx.fillRect(bx - 0.9, by - 0.9, 1.8, 1.8);

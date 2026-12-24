@@ -158,7 +158,7 @@ export const MEMBER_MATERIALS: Record<MemberMaterialId, MemberMaterialDef> = {
     costPerM: 270,
     tensionOnly: false,
     thicknessPx: 6.0,
-    colorHint: '#c25934',
+    colorHint: '#818cf8',
     behaviorTag: '1.5× Alloy',
   },
   cable: {

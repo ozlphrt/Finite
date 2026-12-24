@@ -337,16 +337,16 @@ export function ShopPictogram({ id }: { id: CareerShopItemId }) {
       return (
         <svg viewBox="0 0 200 72" className="shop-svg" aria-hidden="true">
           <g transform="translate(18, 20)">
-            <rect x="0" y="0" width="164" height="7" rx="1.2" fill="#b4532a" stroke="#1c0d07" strokeWidth="1" />
-            <rect x="0" y="25" width="164" height="7" rx="1.2" fill="#8b3a1d" stroke="#1c0d07" strokeWidth="1" />
-            <rect x="0" y="7" width="164" height="18" fill="#5c2412" />
+            <rect x="0" y="0" width="164" height="7" rx="1.2" fill="#4f6294" stroke="#0b1024" strokeWidth="1" />
+            <rect x="0" y="25" width="164" height="7" rx="1.2" fill="#374670" stroke="#0b1024" strokeWidth="1" />
+            <rect x="0" y="7" width="164" height="18" fill="#1d2744" />
             {[22, 52, 82, 112, 142].map((x) => (
-              <rect key={x} x={x} y="7" width="4" height="18" fill="#c2663a" />
+              <rect key={x} x={x} y="7" width="4" height="18" fill="#818cf8" />
             ))}
-            <line x1="2" y1="1.5" x2="162" y2="1.5" stroke="#fdba74" strokeWidth="1.2" opacity="0.65" />
+            <line x1="2" y1="1.5" x2="162" y2="1.5" stroke="#c7d2fe" strokeWidth="1.2" opacity="0.65" />
           </g>
-          <rect x="62" y="54" width="76" height="13" rx="6.5" fill="rgba(194,89,52,0.28)" stroke="#fb923c" strokeWidth="0.9" />
-          <text x="100" y="63.5" textAnchor="middle" fill="#fed7aa" fontSize="8" fontWeight="800" fontFamily="ui-monospace, monospace">
+          <rect x="62" y="54" width="76" height="13" rx="6.5" fill="rgba(99,102,241,0.28)" stroke="#818cf8" strokeWidth="0.9" />
+          <text x="100" y="63.5" textAnchor="middle" fill="#e0e7ff" fontSize="8" fontWeight="800" fontFamily="ui-monospace, monospace">
             1.5× ALLOY BOX
           </text>
         </svg>
@@ -610,13 +610,13 @@ export function MaterialSwatchIcon({
     case 'corten':
       return (
         <svg viewBox="0 0 60 20" className={cls} aria-hidden="true">
-          <rect x="3" y="3" width="54" height="3.8" rx="0.8" fill="#b4532a" stroke="#1c0d07" strokeWidth="0.9" />
-          <rect x="3" y="13.2" width="54" height="3.8" rx="0.8" fill="#8b3a1d" stroke="#1c0d07" strokeWidth="0.9" />
-          <rect x="3" y="6.8" width="54" height="6.4" fill="#5c2412" />
+          <rect x="3" y="3" width="54" height="3.8" rx="0.8" fill="#4f6294" stroke="#0b1024" strokeWidth="0.9" />
+          <rect x="3" y="13.2" width="54" height="3.8" rx="0.8" fill="#374670" stroke="#0b1024" strokeWidth="0.9" />
+          <rect x="3" y="6.8" width="54" height="6.4" fill="#1d2744" />
           {[14, 29, 44].map((x) => (
-            <rect key={x} x={x} y="6.8" width="2.2" height="6.4" fill="#c2663a" />
+            <rect key={x} x={x} y="6.8" width="2.2" height="6.4" fill="#818cf8" />
           ))}
-          <line x1="4" y1="4.1" x2="56" y2="4.1" stroke="#fdba74" strokeWidth="0.8" opacity="0.65" />
+          <line x1="4" y1="4.1" x2="56" y2="4.1" stroke="#c7d2fe" strokeWidth="0.8" opacity="0.65" />
         </svg>
       );
     case 'steel':
