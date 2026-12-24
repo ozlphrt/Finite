@@ -3074,10 +3074,11 @@ body,
 }
 
 .shop-modal {
-  background: rgba(15, 23, 38, 0.68);
+  background: rgba(15, 23, 38, 0.56);
   backdrop-filter: blur(22px) saturate(150%);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   gap: 10px;
   padding: 16px 18px;
 }
@@ -3110,28 +3111,39 @@ body,
 .shop-zone {
   border-radius: 12px;
   padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .shop-zone.zone-template {
-  --zone-ink: #93c5fd;
-  background: rgba(148, 163, 184, 0.035);
-  border-top-color: rgba(147, 197, 253, 0.32);
+  --zone-ink: #bfdbfe;
+  --card-bg: rgba(120, 168, 230, 0.13);
+  --card-bg-hover: rgba(120, 168, 230, 0.21);
+  --card-border: rgba(158, 198, 246, 0.26);
+  --card-border-hover: rgba(158, 198, 246, 0.44);
+  --visual-bg: rgba(14, 26, 46, 0.46);
 }
 
 .shop-zone.zone-material {
-  --zone-ink: #d6b07c;
-  background: rgba(214, 176, 124, 0.04);
-  border-top-color: rgba(214, 176, 124, 0.34);
+  --zone-ink: #fde68a;
+  --card-bg: rgba(216, 168, 114, 0.13);
+  --card-bg-hover: rgba(216, 168, 114, 0.21);
+  --card-border: rgba(232, 196, 152, 0.26);
+  --card-border-hover: rgba(232, 196, 152, 0.44);
+  --visual-bg: rgba(34, 24, 15, 0.46);
 }
 
 .shop-zone.zone-deck {
-  --zone-ink: #86bfb1;
-  background: rgba(134, 191, 177, 0.04);
-  border-top-color: rgba(134, 191, 177, 0.34);
+  --zone-ink: #a7f3d0;
+  --card-bg: rgba(108, 186, 168, 0.13);
+  --card-bg-hover: rgba(108, 186, 168, 0.21);
+  --card-border: rgba(148, 214, 198, 0.26);
+  --card-border-hover: rgba(148, 214, 198, 0.44);
+  --visual-bg: rgba(14, 32, 29, 0.46);
 }
 
 .shop-section-head {
@@ -3166,7 +3178,7 @@ body,
 
 .shop-section-note {
   font-size: 10px;
-  color: #64748b;
+  color: rgba(226, 232, 240, 0.64);
 }
 
 .shop-grid {
@@ -3193,9 +3205,10 @@ body,
 }
 
 .shop-card {
-  background: #101620;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 9px;
+  background: var(--card-bg, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--card-border, rgba(255, 255, 255, 0.12));
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -3203,24 +3216,23 @@ body,
 }
 
 .shop-card:hover {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: #141c28;
+  border-color: var(--card-border-hover, rgba(255, 255, 255, 0.26));
+  background: var(--card-bg-hover, rgba(255, 255, 255, 0.11));
 }
 
 .shop-card.owned {
-  border-color: rgba(110, 231, 183, 0.24);
-  background: rgba(16, 32, 28, 0.72);
+  border-color: rgba(110, 231, 183, 0.40);
 }
 
 .shop-visual {
   position: relative;
   height: 60px;
-  background:
-    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    #0a0f17;
-  background-size: 16px 16px, 16px 16px, 100% 100%;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background-color: var(--visual-bg, rgba(10, 15, 23, 0.5));
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 16px 16px, 16px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3259,7 +3271,7 @@ body,
   margin: 0;
   font-size: 10.5px;
   line-height: 1.35;
-  color: #8b9bb0;
+  color: rgba(226, 232, 240, 0.74);
   flex: 1;
 }
 
@@ -3285,7 +3297,7 @@ body,
 }
 
 .strength-pip.on {
-  background: #cbd5e1;
+  background: rgba(241, 245, 249, 0.88);
   box-shadow: none;
 }
 
@@ -3320,9 +3332,9 @@ body,
 
 .shop-buy-btn {
   appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: transparent;
-  color: #475569;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(226, 232, 240, 0.48);
   font-size: 10.5px;
   font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -3334,9 +3346,9 @@ body,
 }
 
 .shop-buy-btn.ready {
-  background: #e2e8f0;
-  border-color: #e2e8f0;
-  color: #0b0f16;
+  background: rgba(255, 255, 255, 0.90);
+  border-color: rgba(255, 255, 255, 0.95);
+  color: #0b1120;
   font-weight: 700;
   cursor: pointer;
 }
@@ -3347,8 +3359,8 @@ body,
 }
 
 .shop-buy-btn.owned {
-  background: rgba(52, 211, 153, 0.08);
-  border-color: rgba(52, 211, 153, 0.24);
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(110, 231, 183, 0.36);
   color: #6ee7b7;
   cursor: default;
 }
