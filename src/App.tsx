@@ -2176,26 +2176,6 @@ export default function App() {
                   Lightest {bonusTier}× &gt; {formatLoadTons(activeCoachReport.capKg)}
                 </span>
               </div>
-            ) : activeCoachReport.missedReward === 0 ? (
-              <div className="coach-block">
-                <div className="coach-block-head">
-                  <span>Your Winning Combos</span>
-                  <span>+${activeCoachReport.userReward.toLocaleString()}</span>
-                </div>
-                {activeCoachReport.userGroups.map((g, i) => (
-                  <div key={i} className="coach-combo-row best">
-                    <span className="coach-combo-vehs">
-                      {g.vehicles.map((k) => (
-                        <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
-                      ))}
-                    </span>
-                    <span className="coach-combo-nums">
-                      <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
-                      <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
-                    </span>
-                  </div>
-                ))}
-              </div>
             ) : (
               <>
                 <div className="coach-block">
@@ -2207,7 +2187,12 @@ export default function App() {
                     <div key={i} className="coach-combo-row">
                       <span className="coach-combo-vehs">
                         {g.vehicles.map((k) => (
-                          <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
+                          <VehiclePictogram
+                            key={k}
+                            kind={k}
+                            maxWidth={bonusTier >= 5 ? 44 : 52}
+                            maxHeight={bonusTier >= 5 ? 19 : 23}
+                          />
                         ))}
                       </span>
                       <span className="coach-combo-nums">
@@ -2226,7 +2211,12 @@ export default function App() {
                     <div key={i} className="coach-combo-row best">
                       <span className="coach-combo-vehs">
                         {g.vehicles.map((k) => (
-                          <VehiclePictogram key={k} kind={k} maxWidth={56} maxHeight={24} />
+                          <VehiclePictogram
+                            key={k}
+                            kind={k}
+                            maxWidth={bonusTier >= 5 ? 44 : 52}
+                            maxHeight={bonusTier >= 5 ? 19 : 23}
+                          />
                         ))}
                       </span>
                       <span className="coach-combo-nums">

@@ -2932,7 +2932,7 @@ body,
   top: 54%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(500px, calc(100vw - 24px));
+  width: min(560px, calc(100vw - 24px));
   max-height: calc(100dvh - 48px);
   overflow-y: auto;
   z-index: 54;
@@ -3016,7 +3016,7 @@ body,
 .coach-combo-vehs {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
