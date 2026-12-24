@@ -54,11 +54,11 @@ export function computeBridgeViewport(
   panelOpen = true,
   zoom = 1.0
 ): ViewportTransform {
-  const isNarrow = width <= 900;
-  const padLeft = isNarrow ? 12 : panelOpen ? 280 : 18;
-  const padRight = isNarrow ? 12 : 20;
-  const padTop = isNarrow ? 64 : 60;
-  const padBottom = isNarrow ? (panelOpen ? Math.min(height * 0.42, 240) : 18) : 14;
+  const isCompactLandscape = height <= 560 || (width <= 960 && width > height);
+  const padLeft = isCompactLandscape ? (panelOpen ? 226 : 14) : panelOpen ? 280 : 18;
+  const padRight = isCompactLandscape ? 14 : 20;
+  const padTop = isCompactLandscape ? 48 : 60;
+  const padBottom = isCompactLandscape ? 10 : 14;
 
   const worldW = span + 14.8;
   const worldBottomY = -(canyonDepth + 0.55);

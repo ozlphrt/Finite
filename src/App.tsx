@@ -204,7 +204,9 @@ export default function App() {
   const [collapseModalOpen, setCollapseModalOpen] = useState<boolean>(false);
   const [spotlightLab, setSpotlightLab] = useState<boolean>(false);
   type PanelSectionKey = 'template' | 'buildMat' | 'deckMat' | 'stations';
-  const [activePanelTab, setActivePanelTab] = useState<PanelSectionKey | null>('template');
+  const [activePanelTab, setActivePanelTab] = useState<PanelSectionKey | null>(() =>
+    typeof window !== 'undefined' && window.innerHeight <= 560 ? null : 'template'
+  );
   const togglePanelTab = (key: PanelSectionKey) =>
     setActivePanelTab((prev) => (prev === key ? null : key));
   const prevOutcomeRef = useRef<BridgeTelemetry['outcome']>('idle');
@@ -1325,7 +1327,7 @@ export default function App() {
 
       {/* Left Dock: Mode Switch + Bankroll + Collapsible Step-by-Step Build Panel */}
       {!welcomeOpen && !demoShowcaseView && (
-      <div className={`hud-top-left ${spotlightLab ? 'spotlight-host' : ''}`}>
+      <div className={`hud-top-left ${spotlightLab ? 'spotlight-host' : ''} ${bonusPhaseActive ? 'bonus-active' : ''}`}>
         <div className="mode-switch glass" role="tablist" aria-label="Game mode">
           <button
             type="button"
@@ -3098,6 +3100,21 @@ export default function App() {
         onStop={handleStopDemo}
         onAudioDuck={handleDemoAudioDuck}
       />
+
+      {/* Landscape-only mobile rotate prompt */}
+      <div className="portrait-lock-overlay" role="dialog" aria-modal="true" aria-label="Rotate device to landscape">
+        <div className="portrait-lock-card">
+          <svg className="portrait-lock-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="20" y="8" width="24" height="44" rx="5" stroke="currentColor" strokeWidth="3" />
+            <circle cx="32" cy="45" r="2" fill="currentColor" />
+            <path d="M52 24 C56 28 56 36 52 40 M52 40 L48 36 M52 40 L56 36" stroke="#93c5fd" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <h2 className="portrait-lock-title">Rotate to Landscape</h2>
+          <p className="portrait-lock-copy">
+            Finite is built for wide-screen bridge engineering.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

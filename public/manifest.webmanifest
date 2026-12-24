@@ -4,7 +4,7 @@
   "description": "Real-time 2D FEA bridge engineering and convoy load-packing game with live stress, strain, and collapse physics.",
   "start_url": "./",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "landscape",
   "background_color": "#0b1120",
   "theme_color": "#0f172a",
   "icons": [
