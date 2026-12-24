@@ -198,6 +198,7 @@ export default function App() {
   contractLockedRef.current = contractLocked;
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [budgetModalOpen, setBudgetModalOpen] = useState<boolean>(false);
+  const [costPanelOpen, setCostPanelOpen] = useState<boolean>(true);
   const [animatedBudgetLeft, setAnimatedBudgetLeft] = useState<number>(0);
   const [budgetDeltaBadge, setBudgetDeltaBadge] = useState<{ amount: number; key: number } | null>(null);
   const prevBudgetLeftRef = useRef<number | null>(null);
@@ -1792,6 +1793,17 @@ export default function App() {
                 <span aria-hidden="true">▾</span>
               </button>
             </div>
+            {contractMaxBudget !== undefined && contractMaxBudget < career.cash && (
+              <button
+                type="button"
+                className={`bankroll-cap-row ${overBudgetCap ? 'over' : ''}`}
+                onClick={() => setBudgetModalOpen(true)}
+                title="Contract spending cap — click for full cost breakdown"
+              >
+                <span className="bankroll-cap-label">Contract Cap</span>
+                <strong className="bankroll-cap-val">${contractMaxBudget.toLocaleString()}</strong>
+              </button>
+            )}
           </div>
         )}
 
@@ -2331,6 +2343,174 @@ export default function App() {
         </div>
       ))}
 
+      {/* Live Design-Phase Cost Breakdown Panel (Upper-Left Sky) */}
+      {!welcomeOpen &&
+        !demoShowcaseView &&
+        !demoActive &&
+        isBuild &&
+        !contractLocked &&
+        !briefingOpen &&
+        !shopOpen &&
+        !contractsModalOpen &&
+        !budgetModalOpen &&
+        !settlementModal &&
+        worldRef.current && (() => {
+          const world = worldRef.current!;
+          const hasFiniteLimit = Number.isFinite(effectiveBudgetLimit);
+          const maxSpend = effectiveBudgetLimit;
+          const availableToSpend = hasFiniteLimit ? maxSpend - telemetry.cost : null;
+          const limitingLabel =
+            contractMaxBudget !== undefined && contractMaxBudget < career.cash
+              ? 'Contract Cap'
+              : 'Company Cash';
+          const fmtMinus = (n: number) =>
+            n > 0 ? `−$${Math.round(n).toLocaleString()}` : '$0';
+
+          const grouped = new Map<
+            string,
+            { count: number; totalLen: number; totalCost: number; rate: number; name: string }
+          >();
+          for (const m of world.members) {
+            const def = MEMBER_MATERIALS[m.materialId];
+            const prev = grouped.get(m.materialId);
+            const cost = m.restLength * def.costPerM;
+            if (prev) {
+              prev.count += 1;
+              prev.totalLen += m.restLength;
+              prev.totalCost += cost;
+            } else {
+              grouped.set(m.materialId, {
+                count: 1,
+                totalLen: m.restLength,
+                totalCost: cost,
+                rate: def.costPerM,
+                name: def.name,
+              });
+            }
+          }
+          const memberEntries = Array.from(grouped.values());
+
+          return (
+            <aside className="live-cost-panel glass" aria-label="Live cost breakdown">
+              <div className="live-cost-head">
+                <span className="live-cost-title">Cost Breakdown</span>
+                <button
+                  type="button"
+                  className="live-cost-toggle"
+                  onClick={() => setCostPanelOpen((v) => !v)}
+                  aria-expanded={costPanelOpen}
+                  aria-label={costPanelOpen ? 'Collapse cost breakdown' : 'Expand cost breakdown'}
+                >
+                  {costPanelOpen ? '−' : '+'}
+                </button>
+              </div>
+              <div className={`live-cost-collapse ${costPanelOpen ? 'open' : ''}`}>
+                <div className="live-cost-collapse-inner">
+                  <div className="live-cost-body">
+                    {(gameMode === 'career' || hasFiniteLimit) && (
+                      <div className="live-cost-group">
+                        <div className="live-cost-sec">Spending Limit</div>
+                        {gameMode === 'career' ? (
+                          <>
+                            <div className="live-cost-row">
+                              <span className="live-cost-label">
+                                <strong>Company Cash</strong>
+                              </span>
+                              <strong className="live-cost-val">{formatCash(career.cash)}</strong>
+                            </div>
+                            {contractMaxBudget !== undefined && (
+                              <div className="live-cost-row">
+                                <span className="live-cost-label">
+                                  <strong>Contract Cap</strong>
+                                </span>
+                                <strong className="live-cost-val">${contractMaxBudget.toLocaleString()}</strong>
+                              </div>
+                            )}
+                            <div className="live-cost-row limit-total">
+                              <span className="live-cost-label">
+                                <strong>Max Spend</strong>
+                                <small>by {limitingLabel}</small>
+                              </span>
+                              <strong className="live-cost-val">{formatCash(maxSpend)}</strong>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="live-cost-row limit-total">
+                            <span className="live-cost-label">
+                              <strong>Budget</strong>
+                            </span>
+                            <strong className="live-cost-val">{formatCash(maxSpend)}</strong>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="live-cost-group">
+                      <div className="live-cost-sec">Incurred Costs</div>
+                      <div className="live-cost-row">
+                        <span className="live-cost-label">
+                          <strong>Roadway Deck</strong>
+                          <small>
+                            {world.level.span} m {world.deckMaterial.name} @ ${world.deckMaterial.costPerM}/m
+                          </small>
+                        </span>
+                        <strong className="live-cost-val">{fmtMinus(telemetry.deckCost)}</strong>
+                      </div>
+                      <div className="live-cost-row">
+                        <span className="live-cost-label">
+                          <strong>Deck Nodes</strong>
+                          <small>{stationCount + 1} × ${SUPPORT_POINT_COST}</small>
+                        </span>
+                        <strong className="live-cost-val">{fmtMinus(telemetry.stationsCost)}</strong>
+                      </div>
+                      {memberEntries.length > 0 ? (
+                        memberEntries.map((e) => (
+                          <div key={e.name} className="live-cost-row">
+                            <span className="live-cost-label">
+                              <strong>{e.name}</strong>
+                              <small>{e.count}× · {e.totalLen.toFixed(1)} m @ ${e.rate}/m</small>
+                            </span>
+                            <strong className="live-cost-val">{fmtMinus(e.totalCost)}</strong>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="live-cost-row">
+                          <span className="live-cost-label">
+                            <strong>Members</strong>
+                            <small>None placed</small>
+                          </span>
+                          <strong className="live-cost-val">$0</strong>
+                        </div>
+                      )}
+                      <div className="live-cost-row total">
+                        <span className="live-cost-label">
+                          <strong>Total Incurred</strong>
+                        </span>
+                        <strong className="live-cost-val">{fmtMinus(telemetry.cost)}</strong>
+                      </div>
+                    </div>
+
+                    {availableToSpend !== null && (
+                      <div className={`live-cost-bottom ${availableToSpend >= 0 ? 'ok' : 'over'}`}>
+                        <span>
+                          {availableToSpend >= 0
+                            ? 'Available'
+                            : `Over ${limitingLabel === 'Contract Cap' ? 'Cap' : 'Cash'}`}
+                        </span>
+                        <strong>
+                          {availableToSpend >= 0
+                            ? `$${availableToSpend.toLocaleString()}`
+                            : `−$${Math.abs(availableToSpend).toLocaleString()}`}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </aside>
+          );
+        })()}
+
       {/* Large Animated Center Budget Left HUD (Design Mode) */}
       {!welcomeOpen &&
         !demoShowcaseView &&
@@ -2821,7 +3001,7 @@ export default function App() {
         </>
       )}
 
-      {/* Cost vs. Budget Breakdown Modal (clickable from Over Cap / Over Cash) */}
+      {/* Cost vs. Budget Breakdown Modal (clickable from Over Cap / Over Cash / Budget Left HUD) */}
       {budgetModalOpen && !welcomeOpen && !demoShowcaseView && (
         <>
           <div className="modal-scrim" onClick={() => setBudgetModalOpen(false)} aria-hidden="true" />
@@ -2845,106 +3025,141 @@ export default function App() {
               </button>
             </div>
 
-            <div className="coach-hero">
-              <strong className="coach-hero-val more">
-                {overBudgetCap
-                  ? `+$${(telemetry.cost - contractMaxBudget!).toLocaleString()} Over Contract Cap`
-                  : `+$${(telemetry.cost - career.cash).toLocaleString()} Over Company Cash`}
-              </strong>
-              {overBudgetCap && cannotAffordBuild && (
-                <span className="coach-hero-sub">
-                  Also ${(telemetry.cost - career.cash).toLocaleString()} over your {formatCash(career.cash)} cash
-                </span>
-              )}
-            </div>
+            {(() => {
+              const world = worldRef.current!;
+              const maxSpend = effectiveBudgetLimit;
+              const availableToSpend = maxSpend - telemetry.cost;
+              const limitingLabel =
+                contractMaxBudget !== undefined && contractMaxBudget < career.cash
+                  ? 'Contract Cap'
+                  : 'Company Cash';
+              const fmtMinus = (n: number) =>
+                n > 0 ? `−$${Math.round(n).toLocaleString()}` : '$0';
 
-            <div className="budget-rows">
-              {(() => {
-                const world = worldRef.current!;
-                const grouped = new Map<string, { count: number; totalLen: number; totalCost: number; rate: number; name: string }>();
-                for (const m of world.members) {
-                  const def = MEMBER_MATERIALS[m.materialId];
-                  const prev = grouped.get(m.materialId);
-                  const cost = m.restLength * def.costPerM;
-                  if (prev) {
-                    prev.count += 1;
-                    prev.totalLen += m.restLength;
-                    prev.totalCost += cost;
-                  } else {
-                    grouped.set(m.materialId, {
-                      count: 1,
-                      totalLen: m.restLength,
-                      totalCost: cost,
-                      rate: def.costPerM,
-                      name: def.name,
-                    });
-                  }
+              const grouped = new Map<
+                string,
+                { count: number; totalLen: number; totalCost: number; rate: number; name: string }
+              >();
+              for (const m of world.members) {
+                const def = MEMBER_MATERIALS[m.materialId];
+                const prev = grouped.get(m.materialId);
+                const cost = m.restLength * def.costPerM;
+                if (prev) {
+                  prev.count += 1;
+                  prev.totalLen += m.restLength;
+                  prev.totalCost += cost;
+                } else {
+                  grouped.set(m.materialId, {
+                    count: 1,
+                    totalLen: m.restLength,
+                    totalCost: cost,
+                    rate: def.costPerM,
+                    name: def.name,
+                  });
                 }
-                const entries = Array.from(grouped.values());
-                return entries.length > 0 ? (
-                  entries.map((e) => (
-                    <div key={e.name} className="budget-row">
-                      <span className="budget-row-label">
-                        <strong>{e.name}</strong>
-                        <small>{e.count}× · {e.totalLen.toFixed(1)} m @ ${e.rate}/m</small>
-                      </span>
-                      <strong className="budget-row-val">${Math.round(e.totalCost).toLocaleString()}</strong>
-                    </div>
-                  ))
-                ) : (
-                  <div className="budget-row">
-                    <span className="budget-row-label">
-                      <strong>Structural Members</strong>
-                      <small>None placed</small>
-                    </span>
-                    <strong className="budget-row-val">$0</strong>
-                  </div>
-                );
-              })()}
-              <div className="budget-row">
-                <span className="budget-row-label">
-                  <strong>Roadway Deck</strong>
-                  <small>
-                    {worldRef.current!.level.span} m {worldRef.current!.deckMaterial.name} @ ${worldRef.current!.deckMaterial.costPerM}/m
-                  </small>
-                </span>
-                <strong className="budget-row-val">${telemetry.deckCost.toLocaleString()}</strong>
-              </div>
-              <div className="budget-row">
-                <span className="budget-row-label">
-                  <strong>Deck Nodes</strong>
-                  <small>{stationCount + 1} nodes @ ${SUPPORT_POINT_COST}/node</small>
-                </span>
-                <strong className="budget-row-val">${telemetry.stationsCost.toLocaleString()}</strong>
-              </div>
-              <div className="budget-row total">
-                <span>Total Build Cost</span>
-                <strong>${telemetry.cost.toLocaleString()}</strong>
-              </div>
-            </div>
+              }
+              const memberEntries = Array.from(grouped.values());
 
-            <div className="budget-limits">
-              {contractMaxBudget !== undefined && (
-                <div className="budget-limit-row">
-                  <span>Contract Cap</span>
-                  <strong>${contractMaxBudget.toLocaleString()}</strong>
-                  <span className={`budget-badge ${overBudgetCap ? 'over' : 'ok'}`}>
-                    {overBudgetCap
-                      ? `+$${(telemetry.cost - contractMaxBudget).toLocaleString()} over`
-                      : '✓ Within Cap'}
-                  </span>
-                </div>
-              )}
-              <div className="budget-limit-row">
-                <span>Company Cash</span>
-                <strong>{formatCash(career.cash)}</strong>
-                <span className={`budget-badge ${cannotAffordBuild ? 'over' : 'ok'}`}>
-                  {cannotAffordBuild
-                    ? `+$${(telemetry.cost - career.cash).toLocaleString()} short`
-                    : '✓ Affordable'}
-                </span>
-              </div>
-            </div>
+              const otherLimitNote =
+                availableToSpend < 0
+                  ? limitingLabel === 'Contract Cap' && telemetry.cost > career.cash
+                    ? `Also $${(telemetry.cost - career.cash).toLocaleString()} over your ${formatCash(career.cash)} cash`
+                    : limitingLabel === 'Company Cash' &&
+                        contractMaxBudget !== undefined &&
+                        telemetry.cost > contractMaxBudget
+                      ? `Also $${(telemetry.cost - contractMaxBudget).toLocaleString()} over the $${contractMaxBudget.toLocaleString()} cap`
+                      : null
+                  : null;
+
+              return (
+                <>
+                  {/* Block 1: Spending Limit */}
+                  <div className="budget-rows">
+                    <div className="budget-section-label">Spending Limit</div>
+                    <div className="budget-row">
+                      <span className="budget-row-label">
+                        <strong>Company Cash</strong>
+                      </span>
+                      <strong className="budget-row-val">{formatCash(career.cash)}</strong>
+                    </div>
+                    {contractMaxBudget !== undefined && (
+                      <div className="budget-row">
+                        <span className="budget-row-label">
+                          <strong>Contract Cap</strong>
+                        </span>
+                        <strong className="budget-row-val">${contractMaxBudget.toLocaleString()}</strong>
+                      </div>
+                    )}
+                    <div className="budget-row limit-total">
+                      <span className="budget-row-label">
+                        <strong>Max You Can Spend</strong>
+                        <small>limited by {limitingLabel}</small>
+                      </span>
+                      <strong className="budget-row-val">{formatCash(maxSpend)}</strong>
+                    </div>
+                  </div>
+
+                  {/* Block 2: Incurred Costs */}
+                  <div className="budget-rows">
+                    <div className="budget-section-label">Incurred Costs</div>
+                    <div className="budget-row">
+                      <span className="budget-row-label">
+                        <strong>Roadway Deck</strong>
+                        <small>
+                          {world.level.span} m {world.deckMaterial.name} @ ${world.deckMaterial.costPerM}/m
+                        </small>
+                      </span>
+                      <strong className="budget-row-val">{fmtMinus(telemetry.deckCost)}</strong>
+                    </div>
+                    <div className="budget-row">
+                      <span className="budget-row-label">
+                        <strong>Deck Nodes</strong>
+                        <small>{stationCount + 1} nodes @ ${SUPPORT_POINT_COST}/node</small>
+                      </span>
+                      <strong className="budget-row-val">{fmtMinus(telemetry.stationsCost)}</strong>
+                    </div>
+                    {memberEntries.length > 0 ? (
+                      memberEntries.map((e) => (
+                        <div key={e.name} className="budget-row">
+                          <span className="budget-row-label">
+                            <strong>{e.name}</strong>
+                            <small>{e.count}× · {e.totalLen.toFixed(1)} m @ ${e.rate}/m</small>
+                          </span>
+                          <strong className="budget-row-val">{fmtMinus(e.totalCost)}</strong>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="budget-row">
+                        <span className="budget-row-label">
+                          <strong>Structural Members</strong>
+                          <small>None placed</small>
+                        </span>
+                        <strong className="budget-row-val">$0</strong>
+                      </div>
+                    )}
+                    <div className="budget-row total">
+                      <span>Total Incurred</span>
+                      <strong>{fmtMinus(telemetry.cost)}</strong>
+                    </div>
+                  </div>
+
+                  {/* Block 3: Bottom Line */}
+                  <div className={`budget-available-box ${availableToSpend >= 0 ? 'ok' : 'over'}`}>
+                    <span className="budget-available-label">
+                      <strong>
+                        {availableToSpend >= 0 ? 'Available to Spend' : `Over ${limitingLabel}`}
+                      </strong>
+                      {otherLimitNote && <small>{otherLimitNote}</small>}
+                    </span>
+                    <strong className="budget-available-val">
+                      {availableToSpend >= 0
+                        ? `$${availableToSpend.toLocaleString()}`
+                        : `−$${Math.abs(availableToSpend).toLocaleString()}`}
+                    </strong>
+                  </div>
+                </>
+              );
+            })()}
 
             <div className="coach-actions">
               <button
