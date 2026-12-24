@@ -31,6 +31,7 @@ import {
   getContractTolls,
   getConvoySizeMultiplier,
   getEndlessContract,
+  getLatestMilestoneContractId,
   getNextContract,
   importFullSaveBundle,
   isBonusTierPlayable,
@@ -1037,5 +1038,32 @@ describe('Engineering Career Economy & Progression', () => {
     // A 16 t solo (1x) pass DOES safely raise the 2x cap to 16 t
     const raised = { ...world.maxPassedByTierKg, 1: 16000 };
     expect(getConservativeCapForTier(2, raised)).toBe(16000);
+  });
+
+  it('resolves Continue target to the latest achieved milestone contract (curated or Endless)', () => {
+    let state = createInitialCareerState();
+    expect(getLatestMilestoneContractId(state)).toBe('creek');
+
+    // Completed #1..#4 even if activeContractId stayed on an earlier contract
+    state = {
+      ...state,
+      activeContractId: 'creek',
+      completedContractIds: ['creek', 'river', 'emergency', 'millstream'],
+    };
+    expect(getLatestMilestoneContractId(state)).toBe('timber-pass');
+
+    // Completed finale (#30) -> Endless #31
+    state = {
+      ...state,
+      completedContractIds: CAREER_CONTRACTS.map((c) => c.id),
+    };
+    expect(getLatestMilestoneContractId(state)).toBe(makeEndlessContractId(31));
+
+    // Completed Endless #31 -> Endless #32
+    state = {
+      ...state,
+      completedContractIds: [...state.completedContractIds, makeEndlessContractId(31)],
+    };
+    expect(getLatestMilestoneContractId(state)).toBe(makeEndlessContractId(32));
   });
 });

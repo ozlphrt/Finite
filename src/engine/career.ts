@@ -1172,6 +1172,20 @@ export function getHighestUnlockedEndlessIndex(state: CareerState): number | nul
   return maxDone + 1;
 }
 
+/**
+ * Returns the highest unlocked milestone contract for "Continue" — either the
+ * latest unlocked Endless contract (#31+) or the furthest unlocked curated level.
+ */
+export function getLatestMilestoneContractId(state: CareerState): string {
+  const endlessIdx = getHighestUnlockedEndlessIndex(state);
+  if (endlessIdx !== null) return makeEndlessContractId(endlessIdx);
+  for (let i = CAREER_CONTRACTS.length - 1; i >= 0; i--) {
+    const c = CAREER_CONTRACTS[i];
+    if (isContractUnlocked(state, c.id)) return c.id;
+  }
+  return CAREER_CONTRACTS[0].id;
+}
+
 export function getContractById(id: string, seed = 0): CareerContract {
   const endlessIdx = parseEndlessIndex(id);
   if (endlessIdx !== null) return getEndlessContract(endlessIdx, seed);

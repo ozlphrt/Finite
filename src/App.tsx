@@ -55,6 +55,7 @@ import {
   getDeckMaterialShopId,
   getEndlessContract,
   getHighestUnlockedEndlessIndex,
+  getLatestMilestoneContractId,
   getMemberMaterialShopId,
   getNextContract,
   getNextLightestConvoyKg,
@@ -587,6 +588,7 @@ export default function App() {
           telemetryRef.current.cost,
           currentCareer.careerSeed
         );
+        saveCareerState(res.state);
         setCareer(res.state);
         setContractBaseNetProfit(res.netProfit);
         const contract = getContractById(contractId, currentCareer.careerSeed);
@@ -612,6 +614,7 @@ export default function App() {
         const timer = window.setTimeout(() => {
           if (wasBonus) {
             const res = settleBonusCollapse(careerRef.current, costAtCollapse, forfeited);
+            saveCareerState(res.state);
             setCareer(res.state);
             setBonusPhaseActive(false);
             setSettlementModal({
@@ -1042,7 +1045,8 @@ export default function App() {
     audioRef.current?.unlock();
     const savedSession = loadLocalSession();
     const savedBonus = savedSession.activeBonus;
-    const targetId = careerRef.current.activeContractId;
+    const latestId = getLatestMilestoneContractId(careerRef.current);
+    const targetId = savedBonus ? savedBonus.contractId : latestId;
     const hasSavedBridge = (loadSavedBridges()[targetId]?.members?.length ?? 0) > 0;
     setWelcomeOpen(false);
     setGameMode('career');
@@ -1342,6 +1346,7 @@ export default function App() {
     const bonusEarned = world.bonusTollsEarned;
     const contractId = world.level.id;
     const res = settleBonusCashOut(careerRef.current, contractId, contractBaseNetProfit, bonusEarned);
+    saveCareerState(res.state);
     setCareer(res.state);
     setBonusPhaseActive(false);
     setBonusUsage(createEmptyBonusUsage());
@@ -1363,6 +1368,7 @@ export default function App() {
   const handleBuyShopItem = (itemId: CareerShopItemId) => {
     const res = purchaseShopItem(careerRef.current, itemId);
     if (res.ok) {
+      saveCareerState(res.state);
       setCareer(res.state);
       const item = getShopItem(itemId);
       showShopHint(item ? `✓ Unlocked ${item.name}` : '✓ Unlocked');
@@ -1372,7 +1378,11 @@ export default function App() {
   };
 
   const handleTakeEmergencyLoan = () => {
-    setCareer((prev) => takeEmergencyLoan(prev));
+    setCareer((prev) => {
+      const next = takeEmergencyLoan(prev);
+      saveCareerState(next);
+      return next;
+    });
     showShopHint(`+$${EMERGENCY_LOAN_AMOUNT.toLocaleString()} emergency loan added`);
   };
 
@@ -1571,8 +1581,12 @@ export default function App() {
                     Continue
                     <span className="welcome-btn-meta">
                       {(() => {
-                        const c = getContractById(career.activeContractId, career.careerSeed);
-                        return `#${c.index}${c.isEndless ? ' ∞' : ''}`;
+                        const savedBonus = welcomeOpen ? loadLocalSession().activeBonus : null;
+                        const targetId = savedBonus
+                          ? savedBonus.contractId
+                          : getLatestMilestoneContractId(career);
+                        const c = getContractById(targetId, career.careerSeed);
+                        return `#${c.index}${c.isEndless ? ' ∞' : ''}${savedBonus ? ' Bonus' : ''}`;
                       })()} · {formatCash(career.cash)}
                     </span>
                   </button>
