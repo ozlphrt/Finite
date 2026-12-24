@@ -16,6 +16,7 @@ import {
 import {
   DECK_MATERIAL_LIST,
   MEMBER_MATERIAL_LIST,
+  MEMBER_MATERIALS,
   SUPPORT_POINT_COST,
   VEHICLE_LIST,
   VEHICLE_SPECS,
@@ -196,6 +197,7 @@ export default function App() {
   const contractLockedRef = useRef<boolean>(contractLocked);
   contractLockedRef.current = contractLocked;
   const [shopOpen, setShopOpen] = useState<boolean>(false);
+  const [budgetModalOpen, setBudgetModalOpen] = useState<boolean>(false);
   const [shopToast, setShopToast] = useState<string | null>(null);
   const [bonusPhaseActive, setBonusPhaseActive] = useState<boolean>(false);
   const [bonusUsage, setBonusUsage] = useState<BonusUsageByTier>(() => createEmptyBonusUsage());
@@ -670,6 +672,7 @@ export default function App() {
       const k = e.key.toLowerCase();
       if (k === 'escape') {
         setCollapseModalOpen(false);
+        setBudgetModalOpen(false);
         setSpotlightLab(false);
         setBriefingOpen(false);
         setShopOpen(false);
@@ -791,6 +794,7 @@ export default function App() {
 
   const clearCollapseGuide = () => {
     setCollapseModalOpen(false);
+    setBudgetModalOpen(false);
     setSettlementModal(null);
     setBonusPhaseActive(false);
     setBonusUsage(createEmptyBonusUsage());
@@ -2097,22 +2101,27 @@ export default function App() {
           <div className="left-action-collapse-inner">
           <div className="left-action-row glass">
             <button
-              className="glass-btn-primary left-drive-btn"
+              className={`glass-btn-primary left-drive-btn ${overBudgetCap || cannotAffordBuild ? 'over-limit' : ''}`}
               data-demo="drive-test"
-              disabled={cannotAffordBuild || overBudgetCap}
-              onClick={handleStartTest}
+              onClick={() => {
+                if (overBudgetCap || cannotAffordBuild) {
+                  setBudgetModalOpen(true);
+                } else {
+                  handleStartTest();
+                }
+              }}
               title={
                 overBudgetCap
-                  ? `Bridge costs $${telemetry.cost.toLocaleString()} — exceeds contract cap ($${contractMaxBudget!.toLocaleString()})`
+                  ? 'Click for detailed cost vs. budget breakdown'
                   : cannotAffordBuild
-                  ? `Bridge costs $${telemetry.cost.toLocaleString()} — exceeds your ${formatCash(career.cash)} cash`
+                  ? 'Click for detailed cost vs. cash breakdown'
                   : 'Run vehicle load test'
               }
             >
               {overBudgetCap
-                ? `Over Cap (+$${(telemetry.cost - contractMaxBudget!).toLocaleString()})`
+                ? `Over Cap (+$${(telemetry.cost - contractMaxBudget!).toLocaleString()}) ⓘ`
                 : cannotAffordBuild
-                ? `Over Cash (${formatCash(career.cash - telemetry.cost)})`
+                ? `Over Cash (${formatCash(career.cash - telemetry.cost)}) ⓘ`
                 : '▶ Drive Test'}
             </button>
             {gameMode === 'career' && (
@@ -2704,6 +2713,164 @@ export default function App() {
                 }
               >
                 Continue
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Cost vs. Budget Breakdown Modal (clickable from Over Cap / Over Cash) */}
+      {budgetModalOpen && !welcomeOpen && !demoShowcaseView && (
+        <>
+          <div className="modal-scrim" onClick={() => setBudgetModalOpen(false)} aria-hidden="true" />
+          <div
+            className="coach-modal budget-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Cost vs budget breakdown"
+          >
+            <div className="collapse-modal-head">
+              <span className="briefing-pill">
+                Cost Breakdown · {activeContract.title}
+              </span>
+              <button
+                type="button"
+                className="collapse-close"
+                aria-label="Close cost breakdown"
+                onClick={() => setBudgetModalOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="coach-hero">
+              <strong className="coach-hero-val more">
+                {overBudgetCap
+                  ? `+$${(telemetry.cost - contractMaxBudget!).toLocaleString()} Over Contract Cap`
+                  : `+$${(telemetry.cost - career.cash).toLocaleString()} Over Company Cash`}
+              </strong>
+              {overBudgetCap && cannotAffordBuild && (
+                <span className="coach-hero-sub">
+                  Also ${(telemetry.cost - career.cash).toLocaleString()} over your {formatCash(career.cash)} cash
+                </span>
+              )}
+            </div>
+
+            <div className="budget-rows">
+              {(() => {
+                const world = worldRef.current!;
+                const grouped = new Map<string, { count: number; totalLen: number; totalCost: number; rate: number; name: string }>();
+                for (const m of world.members) {
+                  const def = MEMBER_MATERIALS[m.materialId];
+                  const prev = grouped.get(m.materialId);
+                  const cost = m.restLength * def.costPerM;
+                  if (prev) {
+                    prev.count += 1;
+                    prev.totalLen += m.restLength;
+                    prev.totalCost += cost;
+                  } else {
+                    grouped.set(m.materialId, {
+                      count: 1,
+                      totalLen: m.restLength,
+                      totalCost: cost,
+                      rate: def.costPerM,
+                      name: def.name,
+                    });
+                  }
+                }
+                const entries = Array.from(grouped.values());
+                return entries.length > 0 ? (
+                  entries.map((e) => (
+                    <div key={e.name} className="budget-row">
+                      <span className="budget-row-label">
+                        <strong>{e.name}</strong>
+                        <small>{e.count}× · {e.totalLen.toFixed(1)} m @ ${e.rate}/m</small>
+                      </span>
+                      <strong className="budget-row-val">${Math.round(e.totalCost).toLocaleString()}</strong>
+                    </div>
+                  ))
+                ) : (
+                  <div className="budget-row">
+                    <span className="budget-row-label">
+                      <strong>Structural Members</strong>
+                      <small>None placed</small>
+                    </span>
+                    <strong className="budget-row-val">$0</strong>
+                  </div>
+                );
+              })()}
+              <div className="budget-row">
+                <span className="budget-row-label">
+                  <strong>Roadway Deck</strong>
+                  <small>
+                    {worldRef.current!.level.span} m {worldRef.current!.deckMaterial.name} @ ${worldRef.current!.deckMaterial.costPerM}/m
+                  </small>
+                </span>
+                <strong className="budget-row-val">${telemetry.deckCost.toLocaleString()}</strong>
+              </div>
+              <div className="budget-row">
+                <span className="budget-row-label">
+                  <strong>Deck Nodes</strong>
+                  <small>{stationCount + 1} nodes @ ${SUPPORT_POINT_COST}/node</small>
+                </span>
+                <strong className="budget-row-val">${telemetry.stationsCost.toLocaleString()}</strong>
+              </div>
+              <div className="budget-row total">
+                <span>Total Build Cost</span>
+                <strong>${telemetry.cost.toLocaleString()}</strong>
+              </div>
+            </div>
+
+            <div className="budget-limits">
+              {contractMaxBudget !== undefined && (
+                <div className="budget-limit-row">
+                  <span>Contract Cap</span>
+                  <strong>${contractMaxBudget.toLocaleString()}</strong>
+                  <span className={`budget-badge ${overBudgetCap ? 'over' : 'ok'}`}>
+                    {overBudgetCap
+                      ? `+$${(telemetry.cost - contractMaxBudget).toLocaleString()} over`
+                      : '✓ Within Cap'}
+                  </span>
+                </div>
+              )}
+              <div className="budget-limit-row">
+                <span>Company Cash</span>
+                <strong>{formatCash(career.cash)}</strong>
+                <span className={`budget-badge ${cannotAffordBuild ? 'over' : 'ok'}`}>
+                  {cannotAffordBuild
+                    ? `+$${(telemetry.cost - career.cash).toLocaleString()} short`
+                    : '✓ Affordable'}
+                </span>
+              </div>
+            </div>
+
+            <div className="coach-actions">
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={() => {
+                  setBudgetModalOpen(false);
+                  setActivePanelTab('stations');
+                }}
+              >
+                Tune Nodes (−${SUPPORT_POINT_COST}/node)
+              </button>
+              <button
+                type="button"
+                className="glass-btn"
+                onClick={() => {
+                  setBudgetModalOpen(false);
+                  setActivePanelTab('buildMat');
+                }}
+              >
+                Edit Members
+              </button>
+              <button
+                type="button"
+                className="glass-btn-primary"
+                onClick={() => setBudgetModalOpen(false)}
+              >
+                Close
               </button>
             </div>
           </div>

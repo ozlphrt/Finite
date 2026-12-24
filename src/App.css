@@ -2908,13 +2908,125 @@ body,
   transform: scale(0.98);
 }
 
-.glass-btn-primary:disabled {
+.glass-btn-primary:disabled,
+.glass-btn-primary.over-limit {
   background: rgba(244, 63, 94, 0.22);
   border-color: rgba(251, 113, 133, 0.45);
   color: #fecdd3;
-  cursor: not-allowed;
   box-shadow: none;
   font-size: 11.5px;
+}
+
+.glass-btn-primary:disabled {
+  cursor: not-allowed;
+}
+
+.glass-btn-primary.over-limit {
+  cursor: pointer;
+}
+
+.glass-btn-primary.over-limit:hover {
+  background: rgba(244, 63, 94, 0.34);
+  border-color: rgba(251, 113, 133, 0.65);
+}
+
+.budget-modal {
+  width: min(500px, calc(100vw - 24px));
+}
+
+.budget-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.budget-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.budget-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.budget-row-label strong {
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.budget-row-label small {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: rgba(226, 232, 240, 0.68);
+}
+
+.budget-row-val {
+  font-size: 14px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f8fafc;
+}
+
+.budget-row.total {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.24);
+  font-size: 14px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #ffffff;
+}
+
+.budget-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.budget-limit-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.84);
+}
+
+.budget-limit-row strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #f8fafc;
+}
+
+.budget-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.budget-badge.over {
+  background: rgba(244, 63, 94, 0.20);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+}
+
+.budget-badge.ok {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.40);
+  color: #6ee7b7;
 }
 
 /* Welcome Page Overlay — floats in the upper sky clear of the live showcase bridge */
