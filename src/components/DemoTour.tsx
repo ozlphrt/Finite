@@ -158,12 +158,11 @@ const DEMO_STEPS: DemoStep[] = [
     scene: 'bonus-coach',
     audio: 'step-10.mp3',
     caption:
-      'After finishing a convoy tier, the Score Coach compares You vs Best under your proven cap — plus the amber stretch row shows full-tier earning potential if you reinforce the bridge.',
+      'After finishing a convoy tier, the Score Coach either congratulates you on picking the best possible combos — or shows the exact combinations that would have earned more under your load cap.',
     actions: [
-      { type: 'hover', target: 'coach-modal', atPct: 0.06 },
-      { type: 'hover', target: 'coach-you', atPct: 0.28 },
-      { type: 'hover', target: 'coach-best', atPct: 0.52 },
-      { type: 'hover', target: 'coach-stretch', atPct: 0.76 },
+      { type: 'hover', target: 'coach-modal', atPct: 0.08 },
+      { type: 'hover', target: 'coach-you', atPct: 0.36 },
+      { type: 'hover', target: 'coach-best', atPct: 0.68 },
     ],
   },
   {

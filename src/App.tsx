@@ -2486,20 +2486,14 @@ export default function App() {
             <div className="coach-hero">
               <strong className={`coach-hero-val ${activeCoachReport.missedReward > 0 ? 'more' : 'max'}`}>
                 {activeCoachReport.missedReward > 0
-                  ? `+$${activeCoachReport.missedReward.toLocaleString()} more possible`
-                  : activeCoachReport.fullTierPotential
-                  ? `✓ Best ≤ ${formatLoadTons(activeCoachReport.capKg)} · +$${activeCoachReport.userReward.toLocaleString()}`
-                  : `✓ Max Score · +$${activeCoachReport.userReward.toLocaleString()}`}
+                  ? `+$${activeCoachReport.missedReward.toLocaleString()} more was possible`
+                  : `✓ Perfect! Best Possible · +$${activeCoachReport.userReward.toLocaleString()}`}
               </strong>
-              {activeCoachReport.missedReward > 0 ? (
-                <span className="coach-hero-sub">
-                  You +${activeCoachReport.userReward.toLocaleString()} → Best +${activeCoachReport.optimalReward.toLocaleString()}
-                </span>
-              ) : activeCoachReport.fullTierPotential ? (
-                <span className="coach-hero-sub stretch">
-                  All {activeCoachReport.fullTierPotential.groups.length} {activeCoachReport.tierLabel}: +${activeCoachReport.fullTierPotential.totalReward.toLocaleString()} (+${activeCoachReport.fullTierPotential.extraReward.toLocaleString()})
-                </span>
-              ) : null}
+              <span className="coach-hero-sub">
+                {activeCoachReport.missedReward > 0
+                  ? `You +$${activeCoachReport.userReward.toLocaleString()} → Better +$${activeCoachReport.optimalReward.toLocaleString()}`
+                  : `You picked the highest-scoring combos for ≤ ${formatLoadTons(activeCoachReport.capKg)}.`}
+              </span>
             </div>
 
             {activeCoachReport.optimalGroups.length === 0 ? (
@@ -2508,11 +2502,36 @@ export default function App() {
                   Lightest {bonusTier}× &gt; {formatLoadTons(activeCoachReport.capKg)}
                 </span>
               </div>
+            ) : activeCoachReport.missedReward === 0 ? (
+              <div className="coach-block" data-demo="coach-you">
+                <div className="coach-block-head">
+                  <span>Your Picks</span>
+                  <span>+${activeCoachReport.userReward.toLocaleString()}</span>
+                </div>
+                {activeCoachReport.userGroups.map((g, i) => (
+                  <div key={i} className="coach-combo-row best">
+                    <span className="coach-combo-vehs">
+                      {g.vehicles.map((k) => (
+                        <VehiclePictogram
+                          key={k}
+                          kind={k}
+                          maxWidth={bonusTier >= 5 ? 44 : 52}
+                          maxHeight={bonusTier >= 5 ? 19 : 23}
+                        />
+                      ))}
+                    </span>
+                    <span className="coach-combo-nums">
+                      <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
+                      <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
+                    </span>
+                  </div>
+                ))}
+              </div>
             ) : (
               <>
                 <div className="coach-block" data-demo="coach-you">
                   <div className="coach-block-head">
-                    <span>You</span>
+                    <span>You Played</span>
                     <span>+${activeCoachReport.userReward.toLocaleString()}</span>
                   </div>
                   {activeCoachReport.userGroups.map((g, i) => (
@@ -2536,7 +2555,7 @@ export default function App() {
                 </div>
                 <div className="coach-block" data-demo="coach-best">
                   <div className="coach-block-head">
-                    <span>Best ≤ {formatLoadTons(activeCoachReport.capKg)}</span>
+                    <span>Better Option</span>
                     <span>+${activeCoachReport.optimalReward.toLocaleString()}</span>
                   </div>
                   {activeCoachReport.optimalGroups.map((g, i) => (
@@ -2560,40 +2579,6 @@ export default function App() {
                 </div>
               </>
             )}
-
-            {activeCoachReport.fullTierPotential && (() => {
-              const fp = activeCoachReport.fullTierPotential;
-              return (
-                <div className="coach-block" data-demo="coach-stretch">
-                  <div className="coach-block-head">
-                    <span>
-                      All {fp.groups.length} {activeCoachReport.tierLabel} · needs ≤ {formatLoadTons(fp.peakKg)} (+{formatLoadTons(fp.deltaOverCapKg)})
-                    </span>
-                    <span className="coach-stretch-gain">
-                      +${fp.totalReward.toLocaleString()} (+${fp.extraReward.toLocaleString()})
-                    </span>
-                  </div>
-                  {fp.groups.map((g, i) => (
-                    <div key={i} className="coach-combo-row stretch">
-                      <span className="coach-combo-vehs">
-                        {g.vehicles.map((k) => (
-                          <VehiclePictogram
-                            key={k}
-                            kind={k}
-                            maxWidth={bonusTier >= 5 ? 44 : 50}
-                            maxHeight={bonusTier >= 5 ? 19 : 22}
-                          />
-                        ))}
-                      </span>
-                      <span className="coach-combo-nums">
-                        <span className="coach-combo-ton">{formatLoadTons(g.totalKg)}</span>
-                        <strong className="coach-combo-pay">+${g.reward.toLocaleString()}</strong>
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
 
             <div className="coach-actions">
               {nextPlayableTier && (
