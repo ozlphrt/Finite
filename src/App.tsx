@@ -198,6 +198,11 @@ export default function App() {
   contractLockedRef.current = contractLocked;
   const [shopOpen, setShopOpen] = useState<boolean>(false);
   const [budgetModalOpen, setBudgetModalOpen] = useState<boolean>(false);
+  const [animatedBudgetLeft, setAnimatedBudgetLeft] = useState<number>(0);
+  const [budgetDeltaBadge, setBudgetDeltaBadge] = useState<{ amount: number; key: number } | null>(null);
+  const prevBudgetLeftRef = useRef<number | null>(null);
+  const budgetDeltaTimerRef = useRef<number | null>(null);
+  const budgetAnimRafRef = useRef<number | null>(null);
   const [shopToast, setShopToast] = useState<string | null>(null);
   const [bonusPhaseActive, setBonusPhaseActive] = useState<boolean>(false);
   const [bonusUsage, setBonusUsage] = useState<BonusUsageByTier>(() => createEmptyBonusUsage());
@@ -1459,6 +1464,63 @@ export default function App() {
     gameMode === 'career' &&
     contractMaxBudget !== undefined &&
     telemetry.cost > contractMaxBudget;
+  const effectiveBudgetLimit =
+    gameMode === 'career'
+      ? contractMaxBudget !== undefined
+        ? Math.min(contractMaxBudget, career.cash)
+        : career.cash
+      : telemetry.budget;
+  const budgetLeftTarget = Number.isFinite(effectiveBudgetLimit)
+    ? effectiveBudgetLimit - telemetry.cost
+    : null;
+  const budgetLimitTag =
+    gameMode === 'career' && contractMaxBudget !== undefined && contractMaxBudget <= career.cash
+      ? 'Cap Left'
+      : 'Budget Left';
+
+  useEffect(() => {
+    if (budgetLeftTarget === null) {
+      prevBudgetLeftRef.current = null;
+      return;
+    }
+    const prev = prevBudgetLeftRef.current;
+    prevBudgetLeftRef.current = budgetLeftTarget;
+    if (prev === null) {
+      setAnimatedBudgetLeft(budgetLeftTarget);
+      return;
+    }
+    const delta = Math.round(budgetLeftTarget - prev);
+    if (delta !== 0 && isBuild && !welcomeOpen && !contractLocked && !demoShowcaseView) {
+      setBudgetDeltaBadge({ amount: delta, key: Date.now() });
+      if (budgetDeltaTimerRef.current !== null) window.clearTimeout(budgetDeltaTimerRef.current);
+      budgetDeltaTimerRef.current = window.setTimeout(() => {
+        setBudgetDeltaBadge(null);
+        budgetDeltaTimerRef.current = null;
+      }, 1100);
+    }
+    if (budgetAnimRafRef.current !== null) cancelAnimationFrame(budgetAnimRafRef.current);
+    const startVal = animatedBudgetLeft;
+    const startTime = performance.now();
+    const duration = 280;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setAnimatedBudgetLeft(Math.round(startVal + (budgetLeftTarget - startVal) * eased));
+      if (t < 1) {
+        budgetAnimRafRef.current = requestAnimationFrame(tick);
+      } else {
+        budgetAnimRafRef.current = null;
+      }
+    };
+    budgetAnimRafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (budgetAnimRafRef.current !== null) {
+        cancelAnimationFrame(budgetAnimRafRef.current);
+        budgetAnimRafRef.current = null;
+      }
+    };
+  }, [budgetLeftTarget, isBuild, welcomeOpen, contractLocked, demoShowcaseView]);
+
   const contractPayout = getContractPayout(activeContract);
   const projectedProfit = contractPayout - telemetry.cost;
   const fleetSummary = summarizeFleet(activeContract.convoy);
@@ -2268,6 +2330,46 @@ export default function App() {
           </div>
         </div>
       ))}
+
+      {/* Large Animated Center Budget Left HUD (Design Mode) */}
+      {!welcomeOpen &&
+        !demoShowcaseView &&
+        isBuild &&
+        !contractLocked &&
+        !shopOpen &&
+        !contractsModalOpen &&
+        !budgetModalOpen &&
+        budgetLeftTarget !== null && (
+          <button
+            type="button"
+            className={`budget-left-hud ${
+              budgetLeftTarget < 0
+                ? 'over'
+                : effectiveBudgetLimit > 0 && budgetLeftTarget < effectiveBudgetLimit * 0.15
+                ? 'low'
+                : ''
+            } ${budgetDeltaBadge ? 'pop' : ''}`}
+            onClick={() => setBudgetModalOpen(true)}
+            title="Click for detailed cost vs. budget breakdown"
+            aria-label={`${budgetLimitTag}: ${formatCash(budgetLeftTarget)}`}
+          >
+            <span className="budget-left-head">
+              <span className="budget-left-tag">{budgetLimitTag}</span>
+              <span className="budget-left-of">/ ${effectiveBudgetLimit.toLocaleString()}</span>
+            </span>
+            <strong className="budget-left-val">{formatCash(animatedBudgetLeft)}</strong>
+            {budgetDeltaBadge && (
+              <span
+                key={budgetDeltaBadge.key}
+                className={`budget-left-delta ${budgetDeltaBadge.amount > 0 ? 'up' : 'down'}`}
+              >
+                {budgetDeltaBadge.amount > 0
+                  ? `+$${budgetDeltaBadge.amount.toLocaleString()}`
+                  : `-$${Math.abs(budgetDeltaBadge.amount).toLocaleString()}`}
+              </span>
+            )}
+          </button>
+        )}
 
       {/* Compact Frosted-Glass FPS Indicator (Top-Right) */}
       <div className="fps-hud" aria-label="Frames per second">
