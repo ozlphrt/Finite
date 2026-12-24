@@ -1170,4 +1170,49 @@ describe('Engineering Career Economy & Progression', () => {
       }
     }
   });
+
+  it('uses symmetric pin-pin bearings on cliff-braced Howe truss and pin-roller on bare decks', () => {
+    const world = new BridgeWorld('gorge', 'standard');
+    world.setStationCount(6);
+    world.applyTemplate('howe', false);
+    const rightNode = world.deckNodeIndex(world.nx, 0);
+    expect(world.supports.find((s) => s.nodeIndex === rightNode)?.kind).toBe('pin');
+
+    world.breakable = false;
+    world.startTest(false);
+    for (let f = 0; f < 180; f++) {
+      world.step(1 / 60, 2);
+    }
+
+    const half = world.level.span * 0.5;
+    const allJoints = [
+      ...world.deckStationJoints.values(),
+      ...world.anchorJoints,
+      ...world.freeJoints,
+    ];
+    const nodeMap = new Map(allJoints.map((j) => [j.id, j]));
+    const leftEndMembers: number[] = [];
+    const rightEndMembers: number[] = [];
+    for (const m of world.members) {
+      const a = nodeMap.get(m.jointA);
+      const b = nodeMap.get(m.jointB);
+      if (!a || !b) continue;
+      const mx = 0.5 * (a.x + b.x);
+      if (mx < -half + 2.5) leftEndMembers.push(m.utilization);
+      else if (mx > half - 2.5) rightEndMembers.push(m.utilization);
+    }
+    expect(leftEndMembers.length).toBeGreaterThan(0);
+    expect(leftEndMembers.length).toBe(rightEndMembers.length);
+
+    leftEndMembers.sort((x, y) => x - y);
+    rightEndMembers.sort((x, y) => x - y);
+    for (let i = 0; i < leftEndMembers.length; i++) {
+      expect(Math.abs(leftEndMembers[i] - rightEndMembers[i])).toBeLessThan(0.01);
+    }
+
+    // Bare unsupported deck reverts to textbook pin-roller
+    world.stopTest();
+    world.clearUserStructure();
+    expect(world.supports.find((s) => s.nodeIndex === rightNode)?.kind).toBe('roller');
+  });
 });

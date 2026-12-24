@@ -2386,10 +2386,11 @@ function drawMembersAndJoints(
     ctx.restore();
   }
 
-  // 3. Machined steel rocker (left) & twin-roller expansion (right) bearing shoes
+  // 3. Machined steel bearing shoes matching live abutment support kind (pin–pin or pin–roller)
   const leftPin = world.deckNodeIndex(0, 0);
-  const rightRoll = world.deckNodeIndex(world.nx, 0);
-  for (const [idx, isPin] of [[leftPin, true], [rightRoll, false]] as [number, boolean][]) {
+  const rightIdx = world.deckNodeIndex(world.nx, 0);
+  const rightIsPin = world.supports.some((s) => s.nodeIndex === rightIdx && s.kind === 'pin');
+  for (const [idx, isPin] of [[leftPin, true], [rightIdx, rightIsPin]] as [number, boolean][]) {
     const srcArr = world.isSupportDetached(idx) ? world.restPos : world.pos;
     const sx = vp.worldToScreenX(srcArr[idx * 2]);
     const sy = vp.worldToScreenY(srcArr[idx * 2 + 1]);

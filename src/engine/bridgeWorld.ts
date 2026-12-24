@@ -1379,9 +1379,30 @@ export class BridgeWorld {
 
     this.recomputeNodalMasses();
 
-    // Deck bedrock abutment supports: pin bottom-left, roller bottom-right
+    // Adaptive deck bedrock abutment supports:
+    // Use symmetric pin–pin bearings when braced into both lower cliff sockets (Howe, Arch, custom cliff-braced),
+    // keeping textbook pin–roller bearings for bare decks and unanchored trusses.
+    const usedAnchorIds = new Set<number>();
+    for (const m of this.members) {
+      usedAnchorIds.add(m.jointA);
+      usedAnchorIds.add(m.jointB);
+    }
+    const halfSpan = this.level.span * 0.5;
+    const hasLeftCliffTie = this.anchorJoints.some(
+      (a) => usedAnchorIds.has(a.id) && a.x <= -halfSpan + 0.5 && a.y < -0.5
+    );
+    const hasRightCliffTie = this.anchorJoints.some(
+      (a) => usedAnchorIds.has(a.id) && a.x >= halfSpan - 0.5 && a.y < -0.5
+    );
+    const symmetricPinnedAbutments = hasLeftCliffTie && hasRightCliffTie;
+
     this.supports.push({ nodeIndex: this.deckNodeIndex(0, 0), fixX: true, fixY: true, kind: 'pin' });
-    this.supports.push({ nodeIndex: this.deckNodeIndex(this.nx, 0), fixX: false, fixY: true, kind: 'roller' });
+    this.supports.push({
+      nodeIndex: this.deckNodeIndex(this.nx, 0),
+      fixX: symmetricPinnedAbutments,
+      fixY: true,
+      kind: symmetricPinnedAbutments ? 'pin' : 'roller',
+    });
 
     // Compute Skyline profile from Q4 deck elements + user members
     const pairs: [number, number][] = [];
@@ -2610,7 +2631,7 @@ export class BridgeWorld {
           if (s.detached || (s.kind !== 'pin' && s.kind !== 'roller')) continue;
           const ix = s.nodeIndex * 2;
           const slip = Math.abs(this.pos[ix] - this.restPos[ix]);
-          const isLeft = s.kind === 'pin';
+          const isLeft = s.nodeIndex === this.deckNodeIndex(0, 0);
           const c0 = isLeft ? 0 : Math.max(0, this.nx - 2);
           const c1 = isLeft ? Math.min(this.nx, 2) : this.nx;
           const n0 = this.deckNodeIndex(c0, this.ny);
