@@ -22,12 +22,15 @@ import {
   getContractPayout,
   getContractTolls,
   getConvoySizeMultiplier,
+  getEndlessContract,
+  getNextContract,
   isBonusTierPlayable,
   isContractUnlocked,
   isDeckMaterialUnlocked,
   isMemberMaterialUnlocked,
   isTemplateUnlocked,
   isVehicleUsedInTier,
+  makeEndlessContractId,
   markLighterSoloVehiclesCleared,
   purchaseShopItem,
   recordBonusConvoyUsage,
@@ -41,20 +44,78 @@ import {
 } from '../career';
 
 describe('Engineering Career Economy & Progression', () => {
-  it('defines 10 valid escalating contracts mapped to BRIDGE_LEVELS', () => {
-    expect(CAREER_CONTRACTS.length).toBe(10);
+  it('defines 30 valid escalating contracts mapped to BRIDGE_LEVELS', () => {
+    expect(CAREER_CONTRACTS.length).toBe(30);
     const levelIds = new Set(BRIDGE_LEVELS.map((l) => l.id));
     let prevPayout = 0;
     for (let i = 0; i < CAREER_CONTRACTS.length; i++) {
       const c = CAREER_CONTRACTS[i];
       expect(c.index).toBe(i + 1);
-      expect(levelIds.has(c.id)).toBe(true);
+      expect(levelIds.has(c.levelId)).toBe(true);
       expect(c.convoy.length).toBeGreaterThanOrEqual(3);
       const payout = getContractPayout(c);
       expect(payout).toBeGreaterThan(getContractTolls(c));
       expect(payout).toBeGreaterThan(prevPayout);
       prevPayout = payout;
     }
+  });
+
+  it('supports Endless Mode (31+) chaining, gating, symmetry, and finite simulation', () => {
+    const finale = CAREER_CONTRACTS[CAREER_CONTRACTS.length - 1];
+    const seed = 424242;
+    const e31 = getNextContract(finale.id, seed);
+    const e32 = getNextContract(e31.id, seed);
+    expect(e31.id).toBe(makeEndlessContractId(31));
+    expect(e31.index).toBe(31);
+    expect(e31.isEndless).toBe(true);
+    expect(e32.id).toBe(makeEndlessContractId(32));
+    expect(getContractPayout(e31)).toBeGreaterThan(getContractPayout(finale));
+    expect(getContractPayout(e32)).toBeGreaterThan(getContractPayout(e31));
+
+    let state = createInitialCareerState();
+    expect(isContractUnlocked(state, e31.id)).toBe(false);
+    expect(isContractUnlocked(state, e32.id)).toBe(false);
+    state = { ...state, completedContractIds: [finale.id] };
+    expect(isContractUnlocked(state, e31.id)).toBe(true);
+    expect(isContractUnlocked(state, e32.id)).toBe(false);
+    state = { ...state, completedContractIds: [finale.id, e31.id] };
+    expect(isContractUnlocked(state, e32.id)).toBe(true);
+
+    const res30 = resolveProceduralContract(finale.id, seed);
+    const res31 = resolveProceduralContract(e31.id, seed);
+    expect(res31.levelOverride.id).toBe(e31.id);
+    const piers31 = (res31.levelOverride.anchors ?? []).filter((a) => a.kind === 'riverbed');
+    const span31 = res31.levelOverride.span!;
+    piers31.forEach((p, idx) => {
+      const u = (idx + 1) / (piers31.length + 1) - 0.5;
+      const expected = Math.abs(u) < 1e-9 ? 0 : Math.round(u * span31 * 100) / 100;
+      expect(p.x).toBe(expected);
+    });
+
+    // Verify BridgeWorld loads & simulates both Level 30 and Endless #31 with finite nodal coordinates
+    const world = new BridgeWorld('sandbox', 'high');
+    for (const resolved of [res30, res31]) {
+      world.loadBareContract(
+        resolved.contract.levelId,
+        resolved.contract.recommendedDeck,
+        resolved.contract.convoy,
+        resolved.contract.defaultStations,
+        resolved.levelOverride
+      );
+      expect(world.level.id).toBe(resolved.contract.id);
+      for (let i = 0; i < world.pos.length; i++) {
+        expect(Number.isFinite(world.pos[i])).toBe(true);
+      }
+      world.applyTemplate('cable-stayed', false);
+      world.startTest(true);
+      for (let step = 0; step < 30; step++) world.step(1 / 60);
+      for (let i = 0; i < world.pos.length; i++) {
+        expect(Number.isFinite(world.pos[i])).toBe(true);
+      }
+    }
+
+    // Sanity check direct deterministic lookup matches getNextContract
+    expect(getEndlessContract(31, seed).title).toBe(e31.title);
   });
 
   it('starts with Timber/Concrete/Pier/Warren free and gates advanced unlocks behind the shop', () => {

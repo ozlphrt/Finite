@@ -40,9 +40,18 @@ export interface CareerShopItem {
   bestFor: string;
 }
 
+export interface ContractSiteConfig {
+  span: number;
+  canyonDepth: number;
+  waterY: number;
+  pierCount: number; // 0, 1, 2, or 3 symmetric riverbed pads
+}
+
 export interface CareerContract {
   id: string;
-  index: number;
+  levelId: string; // maps to a base BRIDGE_LEVELS entry
+  index: number; // 1..30 for curated, 31+ for Endless
+  chapter: string;
   title: string;
   client: string;
   siteSummary: string;
@@ -52,7 +61,12 @@ export interface CareerContract {
   completionBonus: number;
   recommendedDeck: DeckMaterialId;
   defaultStations: number;
+  siteConfig?: ContractSiteConfig;
+  isEndless?: boolean;
 }
+
+export const CURATED_CONTRACT_COUNT = 30;
+export const ENDLESS_ID_PREFIX = 'endless-';
 
 export interface CareerState {
   cash: number;
@@ -161,9 +175,12 @@ export const CAREER_SHOP_ITEMS: CareerShopItem[] = [
 ];
 
 export const CAREER_CONTRACTS: CareerContract[] = [
+  // Ch. 1 — Rural Crossings (1–5)
   {
     id: 'creek',
+    levelId: 'creek',
     index: 1,
+    chapter: 'Rural Crossings',
     title: 'Creek Crossing',
     client: 'Pinewood Township',
     siteSummary: '18 m shallow creek · 1 riverbed pier pad',
@@ -181,7 +198,9 @@ export const CAREER_CONTRACTS: CareerContract[] = [
   },
   {
     id: 'river',
+    levelId: 'river',
     index: 2,
+    chapter: 'Rural Crossings',
     title: 'River Valley',
     client: 'Valley Transit Dept.',
     siteSummary: '24 m river crossing · 1 riverbed pier pad',
@@ -199,7 +218,9 @@ export const CAREER_CONTRACTS: CareerContract[] = [
   },
   {
     id: 'emergency',
+    levelId: 'emergency',
     index: 3,
+    chapter: 'Rural Crossings',
     title: 'Rescue Corridor',
     client: 'Regional Fire Authority',
     siteSummary: '22 m river · 2 offset riverbed pier pads',
@@ -215,8 +236,53 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     defaultStations: 4,
   },
   {
-    id: 'canyon',
+    id: 'millstream',
+    levelId: 'emergency',
     index: 4,
+    chapter: 'Rural Crossings',
+    title: 'Millstream Run',
+    client: 'Cedar Ridge Council',
+    siteSummary: '24 m valley stream · 2 pier pads',
+    spacingLabel: 'Close Convoy',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'pickup', delaySec: 0 },
+      { kind: 'ambulance', delaySec: 1.8 },
+      { kind: 'bus', delaySec: 3.8 },
+      { kind: 'fire-truck', delaySec: 6.0 },
+    ],
+    completionBonus: 18200,
+    recommendedDeck: 'concrete',
+    defaultStations: 4,
+    siteConfig: { span: 24, canyonDepth: 5.8, waterY: -4.2, pierCount: 2 },
+  },
+  {
+    id: 'timber-pass',
+    levelId: 'river',
+    index: 5,
+    chapter: 'Rural Crossings',
+    title: 'Timberline Pass',
+    client: 'Northwoods Forestry',
+    siteSummary: '22 m crossing · 1 pier pad',
+    spacingLabel: 'Close Convoy',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'fire-truck', delaySec: 2.0 },
+      { kind: 'bus', delaySec: 4.2 },
+    ],
+    completionBonus: 20800,
+    recommendedDeck: 'concrete',
+    defaultStations: 4,
+    siteConfig: { span: 22, canyonDepth: 6.0, waterY: -4.4, pierCount: 1 },
+  },
+
+  // Ch. 2 — Deep Gorges (6–10)
+  {
+    id: 'canyon',
+    levelId: 'canyon',
+    index: 6,
+    chapter: 'Deep Gorges',
     title: 'Deep Canyon',
     client: 'Highland Timber Co.',
     siteSummary: '28 m gorge · NO river piers allowed',
@@ -233,7 +299,9 @@ export const CAREER_CONTRACTS: CareerContract[] = [
   },
   {
     id: 'gorge',
-    index: 5,
+    levelId: 'gorge',
+    index: 7,
+    chapter: 'Deep Gorges',
     title: 'Granite Gorge',
     client: 'Sierra Mining Corp.',
     siteSummary: '26 m sheer gorge · NO river piers allowed',
@@ -249,8 +317,31 @@ export const CAREER_CONTRACTS: CareerContract[] = [
     defaultStations: 6,
   },
   {
+    id: 'redrock',
+    levelId: 'gorge',
+    index: 8,
+    chapter: 'Deep Gorges',
+    title: 'Redrock Span',
+    client: 'Canyonlands Logistics',
+    siteSummary: '26 m cliff gap · NO river piers',
+    spacingLabel: 'Close Heavy',
+    spacingKind: 'close',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'fire-truck', delaySec: 1.8 },
+      { kind: 'dump-truck', delaySec: 3.8 },
+      { kind: 'dump-truck', delaySec: 6.0 },
+    ],
+    completionBonus: 28000,
+    recommendedDeck: 'concrete',
+    defaultStations: 6,
+    siteConfig: { span: 26, canyonDepth: 7.8, waterY: -6.2, pierCount: 0 },
+  },
+  {
     id: 'harbor',
-    index: 6,
+    levelId: 'harbor',
+    index: 9,
+    chapter: 'Deep Gorges',
     title: 'Harbor Channel',
     client: 'Port Logistics Board',
     siteSummary: '26 m shipping channel · NO river piers',
@@ -261,13 +352,37 @@ export const CAREER_CONTRACTS: CareerContract[] = [
       { kind: 'dump-truck', delaySec: 1.6 },
       { kind: 'mixer', delaySec: 3.4 },
     ],
-    completionBonus: 29000,
+    completionBonus: 31500,
     recommendedDeck: 'concrete',
     defaultStations: 6,
   },
   {
+    id: 'basalt-rift',
+    levelId: 'canyon',
+    index: 10,
+    chapter: 'Deep Gorges',
+    title: 'Basalt Rift',
+    client: 'Volcanic Quarry Group',
+    siteSummary: '28 m basalt chasm · NO river piers',
+    spacingLabel: 'Simultaneous Heavy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.6 },
+      { kind: 'mixer', delaySec: 3.4 },
+    ],
+    completionBonus: 34500,
+    recommendedDeck: 'concrete',
+    defaultStations: 6,
+    siteConfig: { span: 28, canyonDepth: 7.6, waterY: -6.0, pierCount: 0 },
+  },
+
+  // Ch. 3 — Industrial Freight (11–15)
+  {
     id: 'freight',
-    index: 7,
+    levelId: 'freight',
+    index: 11,
+    chapter: 'Industrial Freight',
     title: 'Heavy Freight',
     client: 'Continental Rail-Link',
     siteSummary: '28 m valley · 1 center pier pad',
@@ -278,13 +393,56 @@ export const CAREER_CONTRACTS: CareerContract[] = [
       { kind: 'mixer', delaySec: 1.8 },
       { kind: 'semi', delaySec: 3.8 },
     ],
-    completionBonus: 31500,
+    completionBonus: 36500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
   },
   {
+    id: 'foundry-run',
+    levelId: 'quarry',
+    index: 12,
+    chapter: 'Industrial Freight',
+    title: 'Foundry Crossing',
+    client: 'Ironworks Transit',
+    siteSummary: '26 m industrial canal · 2 pier pads',
+    spacingLabel: 'Freight Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.6 },
+      { kind: 'mixer', delaySec: 3.4 },
+      { kind: 'semi', delaySec: 5.4 },
+    ],
+    completionBonus: 39500,
+    recommendedDeck: 'concrete',
+    defaultStations: 8,
+    siteConfig: { span: 26, canyonDepth: 6.4, waterY: -4.8, pierCount: 2 },
+  },
+  {
+    id: 'iron-basin',
+    levelId: 'harbor',
+    index: 13,
+    chapter: 'Industrial Freight',
+    title: 'Iron Basin',
+    client: 'Pacific Freight Line',
+    siteSummary: '28 m freight channel · NO river piers',
+    spacingLabel: 'Simultaneous Heavy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.6 },
+      { kind: 'semi', delaySec: 3.6 },
+    ],
+    completionBonus: 45000,
+    recommendedDeck: 'steel',
+    defaultStations: 8,
+    siteConfig: { span: 28, canyonDepth: 6.8, waterY: -4.2, pierCount: 0 },
+  },
+  {
     id: 'strait',
-    index: 8,
+    levelId: 'strait',
+    index: 14,
+    chapter: 'Industrial Freight',
     title: 'Coastal Strait',
     client: 'Maritime Highway Trust',
     siteSummary: '30 m long-span strait · 1 center pier pad',
@@ -296,13 +454,38 @@ export const CAREER_CONTRACTS: CareerContract[] = [
       { kind: 'semi', delaySec: 3.6 },
       { kind: 'semi', delaySec: 6.2 },
     ],
-    completionBonus: 37500,
+    completionBonus: 46500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
   },
   {
+    id: 'rail-viaduct',
+    levelId: 'quarry',
+    index: 15,
+    chapter: 'Industrial Freight',
+    title: 'Rail Viaduct',
+    client: 'Metro Freight Authority',
+    siteSummary: '30 m heavy corridor · 2 pier pads',
+    spacingLabel: 'Heavy Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'mixer', delaySec: 3.2 },
+      { kind: 'semi', delaySec: 5.0 },
+    ],
+    completionBonus: 51000,
+    recommendedDeck: 'steel',
+    defaultStations: 8,
+    siteConfig: { span: 30, canyonDepth: 6.8, waterY: -5.0, pierCount: 2 },
+  },
+
+  // Ch. 4 — Heavy Cranes (16–20)
+  {
     id: 'quarry',
-    index: 9,
+    levelId: 'quarry',
+    index: 16,
+    chapter: 'Heavy Cranes',
     title: 'Quarry Mega Haul',
     client: 'Apex Aggregates',
     siteSummary: '24 m industrial pit · 2 riverbed pier pads',
@@ -313,14 +496,79 @@ export const CAREER_CONTRACTS: CareerContract[] = [
       { kind: 'mixer', delaySec: 1.5 },
       { kind: 'crane', delaySec: 3.2 },
     ],
-    completionBonus: 40000,
+    completionBonus: 56500,
     recommendedDeck: 'concrete',
     defaultStations: 8,
   },
   {
+    id: 'copper-pit',
+    levelId: 'freight',
+    index: 17,
+    chapter: 'Heavy Cranes',
+    title: 'Copper Pit Haul',
+    client: 'Redwood Minerals',
+    siteSummary: '28 m open pit · 1 center pier pad',
+    spacingLabel: 'Crane Convoy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.5 },
+      { kind: 'mixer', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.2 },
+    ],
+    completionBonus: 60000,
+    recommendedDeck: 'steel',
+    defaultStations: 8,
+    siteConfig: { span: 28, canyonDepth: 7.0, waterY: -5.2, pierCount: 1 },
+  },
+  {
+    id: 'shipyard',
+    levelId: 'harbor',
+    index: 18,
+    chapter: 'Heavy Cranes',
+    title: 'Shipyard Quay',
+    client: 'Harbor Heavy Lift',
+    siteSummary: '30 m drydock channel · NO river piers',
+    spacingLabel: 'Simultaneous Crane',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.2 },
+    ],
+    completionBonus: 64000,
+    recommendedDeck: 'steel',
+    defaultStations: 8,
+    siteConfig: { span: 30, canyonDepth: 6.6, waterY: -4.0, pierCount: 0 },
+  },
+  {
+    id: 'glacier-gap',
+    levelId: 'strait',
+    index: 19,
+    chapter: 'Heavy Cranes',
+    title: 'Glacier Gap',
+    client: 'Northern Hydro Board',
+    siteSummary: '32 m glacial valley · 1 pier pad',
+    spacingLabel: 'Simultaneous Heavy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.2 },
+    ],
+    completionBonus: 68500,
+    recommendedDeck: 'steel',
+    defaultStations: 10,
+    siteConfig: { span: 32, canyonDepth: 7.4, waterY: -5.2, pierCount: 1 },
+  },
+  {
     id: 'sandbox',
-    index: 10,
-    title: 'Grand Engineering Finale',
+    levelId: 'sandbox',
+    index: 20,
+    chapter: 'Heavy Cranes',
+    title: 'Grand Basin Crossing',
     client: 'National DOT Commission',
     siteSummary: '28 m flagship span · 3 riverbed pier pads',
     spacingLabel: 'Full Heavy Fleet',
@@ -332,13 +580,344 @@ export const CAREER_CONTRACTS: CareerContract[] = [
       { kind: 'semi', delaySec: 4.4 },
       { kind: 'crane', delaySec: 6.4 },
     ],
-    completionBonus: 50500,
+    completionBonus: 73000,
     recommendedDeck: 'concrete',
     defaultStations: 8,
   },
+
+  // Ch. 5 — Long-Span Straits (21–25)
+  {
+    id: 'fjord',
+    levelId: 'harbor',
+    index: 21,
+    chapter: 'Long-Span Straits',
+    title: 'Emerald Fjord',
+    client: 'Coastline Transit Corp.',
+    siteSummary: '32 m coastal fjord · NO river piers',
+    spacingLabel: 'Long-Span Heavy',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'mixer', delaySec: 0 },
+      { kind: 'semi', delaySec: 1.8 },
+      { kind: 'crane', delaySec: 3.8 },
+    ],
+    completionBonus: 82500,
+    recommendedDeck: 'steel',
+    defaultStations: 10,
+    siteConfig: { span: 32, canyonDepth: 7.2, waterY: -4.2, pierCount: 0 },
+  },
+  {
+    id: 'bay-arch',
+    levelId: 'strait',
+    index: 22,
+    chapter: 'Long-Span Straits',
+    title: 'Crescent Bay',
+    client: 'Bayshore Authority',
+    siteSummary: '34 m wide bay · 1 center pier pad',
+    spacingLabel: 'Heavy Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'semi', delaySec: 1.6 },
+      { kind: 'semi', delaySec: 3.4 },
+      { kind: 'crane', delaySec: 5.4 },
+    ],
+    completionBonus: 86500,
+    recommendedDeck: 'steel',
+    defaultStations: 10,
+    siteConfig: { span: 34, canyonDepth: 7.6, waterY: -4.6, pierCount: 1 },
+  },
+  {
+    id: 'wind-strait',
+    levelId: 'canyon',
+    index: 23,
+    chapter: 'Long-Span Straits',
+    title: 'Gale Strait',
+    client: 'Offshore Wind Trust',
+    siteSummary: '34 m open strait · NO river piers',
+    spacingLabel: 'Simultaneous Crane',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.0 },
+    ],
+    completionBonus: 94500,
+    recommendedDeck: 'steel',
+    defaultStations: 10,
+    siteConfig: { span: 34, canyonDepth: 7.8, waterY: -5.4, pierCount: 0 },
+  },
+  {
+    id: 'titan-creek',
+    levelId: 'quarry',
+    index: 24,
+    chapter: 'Long-Span Straits',
+    title: 'Titan Gorge',
+    client: 'Heavy Lift Syndicate',
+    siteSummary: '36 m industrial span · 2 pier pads',
+    spacingLabel: 'Twin Cranes',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'bus', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.0 },
+      { kind: 'crane', delaySec: 7.0 },
+    ],
+    completionBonus: 97000,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 36, canyonDepth: 7.6, waterY: -5.4, pierCount: 2 },
+  },
+  {
+    id: 'abyss-span',
+    levelId: 'canyon',
+    index: 25,
+    chapter: 'Long-Span Straits',
+    title: 'Abyss Crossing',
+    client: 'Alpine Highway Commission',
+    siteSummary: '36 m deep chasm · NO river piers',
+    spacingLabel: 'Full Heavy Haul',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.0 },
+      { kind: 'semi', delaySec: 7.0 },
+    ],
+    completionBonus: 105000,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 36, canyonDepth: 8.2, waterY: -6.2, pierCount: 0 },
+  },
+
+  // Ch. 6 — Master Engineering (26–30)
+  {
+    id: 'steel-delta',
+    levelId: 'strait',
+    index: 26,
+    chapter: 'Master Engineering',
+    title: 'Steel Delta',
+    client: 'Delta Port Consortium',
+    siteSummary: '36 m shipping delta · 1 pier pad',
+    spacingLabel: 'Twin Cranes',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'dump-truck', delaySec: 1.5 },
+      { kind: 'mixer', delaySec: 3.0 },
+      { kind: 'crane', delaySec: 4.8 },
+      { kind: 'crane', delaySec: 6.8 },
+    ],
+    completionBonus: 113500,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 36, canyonDepth: 7.6, waterY: -4.8, pierCount: 1 },
+  },
+  {
+    id: 'obsidian-chasm',
+    levelId: 'gorge',
+    index: 27,
+    chapter: 'Master Engineering',
+    title: 'Obsidian Chasm',
+    client: 'Summit Energy Group',
+    siteSummary: '36 m volcanic rift · NO river piers',
+    spacingLabel: 'Twin Cranes',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'mixer', delaySec: 0 },
+      { kind: 'semi', delaySec: 1.6 },
+      { kind: 'semi', delaySec: 3.2 },
+      { kind: 'crane', delaySec: 5.0 },
+      { kind: 'crane', delaySec: 7.0 },
+    ],
+    completionBonus: 118500,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 36, canyonDepth: 8.4, waterY: -6.4, pierCount: 0 },
+  },
+  {
+    id: 'golden-channel',
+    levelId: 'strait',
+    index: 28,
+    chapter: 'Master Engineering',
+    title: 'Golden Channel',
+    client: 'Trans-Bay Authority',
+    siteSummary: '38 m flagship strait · 1 pier pad',
+    spacingLabel: 'Twin Cranes',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.1 },
+      { kind: 'crane', delaySec: 4.9 },
+      { kind: 'crane', delaySec: 6.9 },
+    ],
+    completionBonus: 129500,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 38, canyonDepth: 8.0, waterY: -4.8, pierCount: 1 },
+  },
+  {
+    id: 'leviathan-cut',
+    levelId: 'canyon',
+    index: 29,
+    chapter: 'Master Engineering',
+    title: 'Leviathan Cut',
+    client: 'Continental Mega-Link',
+    siteSummary: '38 m sheer canyon · NO river piers',
+    spacingLabel: 'Mega Platoon',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'fire-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.5 },
+      { kind: 'semi', delaySec: 3.0 },
+      { kind: 'semi', delaySec: 4.6 },
+      { kind: 'crane', delaySec: 6.4 },
+      { kind: 'crane', delaySec: 8.4 },
+    ],
+    completionBonus: 136500,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 38, canyonDepth: 8.6, waterY: -6.6, pierCount: 0 },
+  },
+  {
+    id: 'apex-finale',
+    levelId: 'sandbox',
+    index: 30,
+    chapter: 'Master Engineering',
+    title: 'Apex Crossing',
+    client: 'Global DOT Commission',
+    siteSummary: '38 m grand finale · 2 pier pads',
+    spacingLabel: 'Master Fleet',
+    spacingKind: 'simultaneous',
+    convoy: [
+      { kind: 'dump-truck', delaySec: 0 },
+      { kind: 'mixer', delaySec: 1.4 },
+      { kind: 'mixer', delaySec: 2.9 },
+      { kind: 'semi', delaySec: 4.5 },
+      { kind: 'crane', delaySec: 6.2 },
+      { kind: 'crane', delaySec: 8.1 },
+    ],
+    completionBonus: 148000,
+    recommendedDeck: 'steel',
+    defaultStations: 12,
+    siteConfig: { span: 38, canyonDepth: 8.2, waterY: -5.4, pierCount: 2 },
+  },
 ];
 
-export function getContractById(id: string): CareerContract {
+export function isEndlessContractId(id: string): boolean {
+  return parseEndlessIndex(id) !== null;
+}
+
+export function parseEndlessIndex(id: string): number | null {
+  if (!id.startsWith(ENDLESS_ID_PREFIX)) return null;
+  const num = Number(id.slice(ENDLESS_ID_PREFIX.length));
+  if (!Number.isInteger(num) || num < CURATED_CONTRACT_COUNT + 1) return null;
+  return num;
+}
+
+export function makeEndlessContractId(index: number): string {
+  return `${ENDLESS_ID_PREFIX}${Math.max(CURATED_CONTRACT_COUNT + 1, Math.round(index))}`;
+}
+
+const ENDLESS_TITLES = [
+  'Frontier Span',
+  'Summit Gorge',
+  'Harbor Gate',
+  'Granite Cut',
+  'Cascade Crossing',
+  'Storm Strait',
+  'Foundry Reach',
+  'Iron Narrows',
+  'Delta Link',
+  'Glacier Cut',
+];
+
+const ENDLESS_CLIENTS = [
+  'Global Freight Syndicate',
+  'Regional Transit Board',
+  'Alpine Energy Corp.',
+  'Maritime Port Trust',
+  'Apex Heavy Haul',
+];
+
+export function getEndlessContract(index: number, seed = 0): CareerContract {
+  const safeIdx = Math.max(CURATED_CONTRACT_COUNT + 1, Math.round(index));
+  const id = makeEndlessContractId(safeIdx);
+  const rng = mulberry32(((seed >>> 0) ^ hashString(id)) >>> 0);
+
+  const spans = [28, 30, 32, 34, 36, 38];
+  const span = spans[Math.floor(rng() * spans.length)];
+  const canyonDepth = Math.round((6.2 + rng() * 2.4) * 10) / 10;
+  const waterY = Math.round(Math.min(-3.4, -canyonDepth + 1.5) * 10) / 10;
+  const pierRoll = rng();
+  const pierCount = pierRoll < 0.34 ? 0 : pierRoll < 0.68 ? 1 : pierRoll < 0.90 ? 2 : 3;
+  const levelId =
+    pierCount === 0
+      ? safeIdx % 2 === 0
+        ? 'harbor'
+        : 'canyon'
+      : pierCount === 1
+      ? 'strait'
+      : 'quarry';
+
+  const heavyPool: VehicleKind[] = ['fire-truck', 'dump-truck', 'mixer', 'semi', 'crane'];
+  const convoySize = Math.min(6, 4 + (safeIdx >= 35 ? 1 : 0) + (safeIdx >= 42 ? 1 : 0));
+  const convoy: ConvoyEntry[] = [];
+  let t = 0;
+  for (let i = 0; i < convoySize; i++) {
+    let kind: VehicleKind;
+    if (i === convoySize - 1) {
+      kind = 'crane';
+    } else if (i === convoySize - 2 && safeIdx >= 33) {
+      kind = rng() < 0.55 ? 'crane' : 'semi';
+    } else {
+      kind = heavyPool[Math.floor(rng() * heavyPool.length)];
+    }
+    convoy.push({ kind, delaySec: i === 0 ? 0 : Math.round(t * 10) / 10 });
+    t += 1.3 + rng() * 0.5;
+  }
+
+  const pierText =
+    pierCount === 0 ? 'NO river piers' : pierCount === 1 ? '1 pier pad' : `${pierCount} pier pads`;
+  const titleBase = ENDLESS_TITLES[(safeIdx + Math.floor(rng() * ENDLESS_TITLES.length)) % ENDLESS_TITLES.length];
+
+  return {
+    id,
+    levelId,
+    index: safeIdx,
+    chapter: 'Endless Firm ∞',
+    title: `${titleBase} #${safeIdx}`,
+    client: ENDLESS_CLIENTS[safeIdx % ENDLESS_CLIENTS.length],
+    siteSummary: `${span} m span · ${pierText}`,
+    spacingLabel: 'Endless Heavy',
+    spacingKind: 'simultaneous',
+    convoy,
+    completionBonus: 162000 + (safeIdx - CURATED_CONTRACT_COUNT) * 8500,
+    recommendedDeck: 'steel',
+    defaultStations: span >= 34 ? 12 : 10,
+    siteConfig: { span, canyonDepth, waterY, pierCount },
+    isEndless: true,
+  };
+}
+
+export function getHighestUnlockedEndlessIndex(state: CareerState): number | null {
+  const finaleId = CAREER_CONTRACTS[CAREER_CONTRACTS.length - 1].id;
+  if (!state.completedContractIds.includes(finaleId)) return null;
+  let maxDone = CURATED_CONTRACT_COUNT;
+  for (const id of state.completedContractIds) {
+    const idx = parseEndlessIndex(id);
+    if (idx !== null && idx > maxDone) maxDone = idx;
+  }
+  return maxDone + 1;
+}
+
+export function getContractById(id: string, seed = 0): CareerContract {
+  const endlessIdx = parseEndlessIndex(id);
+  if (endlessIdx !== null) return getEndlessContract(endlessIdx, seed);
   return CAREER_CONTRACTS.find((c) => c.id === id) ?? CAREER_CONTRACTS[0];
 }
 
@@ -350,9 +929,14 @@ export function getContractPayout(contract: CareerContract): number {
   return getContractTolls(contract) + contract.completionBonus;
 }
 
-export function getNextContract(id: string): CareerContract | null {
+export function getNextContract(id: string, seed = 0): CareerContract {
+  const endlessIdx = parseEndlessIndex(id);
+  if (endlessIdx !== null) return getEndlessContract(endlessIdx + 1, seed);
   const idx = CAREER_CONTRACTS.findIndex((c) => c.id === id);
-  if (idx === -1 || idx >= CAREER_CONTRACTS.length - 1) return null;
+  if (idx === -1) return CAREER_CONTRACTS[0];
+  if (idx >= CAREER_CONTRACTS.length - 1) {
+    return getEndlessContract(CAREER_CONTRACTS.length + 1, seed);
+  }
   return CAREER_CONTRACTS[idx + 1];
 }
 
@@ -415,6 +999,14 @@ export function isTemplateUnlocked(state: CareerState, id: TemplateId): boolean 
 }
 
 export function isContractUnlocked(state: CareerState, contractId: string): boolean {
+  const endlessIdx = parseEndlessIndex(contractId);
+  if (endlessIdx !== null) {
+    if (state.completedContractIds.includes(contractId)) return true;
+    if (endlessIdx === CURATED_CONTRACT_COUNT + 1) {
+      return state.completedContractIds.includes(CAREER_CONTRACTS[CAREER_CONTRACTS.length - 1].id);
+    }
+    return state.completedContractIds.includes(makeEndlessContractId(endlessIdx - 1));
+  }
   const idx = CAREER_CONTRACTS.findIndex((c) => c.id === contractId);
   if (idx <= 0) return true;
   if (state.completedContractIds.includes(contractId)) return true;
@@ -468,7 +1060,8 @@ export function loadCareerState(): CareerState {
         typeof parsed.totalBridgesCollapsed === 'number' ? parsed.totalBridgesCollapsed : 0,
       activeContractId:
         typeof parsed.activeContractId === 'string' &&
-        CAREER_CONTRACTS.some((c) => c.id === parsed.activeContractId)
+        (CAREER_CONTRACTS.some((c) => c.id === parsed.activeContractId) ||
+          isEndlessContractId(parsed.activeContractId))
           ? parsed.activeContractId
           : base.activeContractId,
       careerSeed:
@@ -521,9 +1114,10 @@ export function purchaseShopItem(
 export function settleMainContractPass(
   state: CareerState,
   contractId: string,
-  buildCost: number
+  buildCost: number,
+  seed = 0
 ): { state: CareerState; payout: number; netProfit: number } {
-  const contract = getContractById(contractId);
+  const contract = getContractById(contractId, seed);
   const payout = getContractPayout(contract);
   const netProfit = payout - Math.round(buildCost);
   const prevBest = state.bestProfitByContract[contractId];
@@ -738,39 +1332,48 @@ export function resolveProceduralContract(
   contractId: string,
   seed: number
 ): { contract: CareerContract; levelOverride: Partial<BridgeLevel> } {
-  const baseContract = getContractById(contractId);
-  const baseLevel = getLevelById(contractId);
-  const rng = mulberry32(((seed >>> 0) ^ hashString(contractId)) >>> 0);
+  const baseContract = getContractById(contractId, seed);
+  const baseLevel = getLevelById(baseContract.levelId);
+  const rng = mulberry32(((seed >>> 0) ^ hashString(baseContract.id)) >>> 0);
 
-  // Span ±2 m (even integer, clamped [16, 32])
+  const srcSpan = baseContract.siteConfig?.span ?? baseLevel.span;
+  const srcDepth = baseContract.siteConfig?.canyonDepth ?? baseLevel.canyonDepth;
+  const srcPierCount =
+    baseContract.siteConfig?.pierCount ??
+    baseLevel.anchors.filter((a) => a.kind === 'riverbed').length;
+
+  // Span ±2 m (even integer, clamped [16, 38])
   const spanDelta = (Math.floor(rng() * 3) - 1) * 2;
-  const span = Math.max(16, Math.min(32, baseLevel.span + spanDelta));
+  const span = Math.max(16, Math.min(38, srcSpan + spanDelta));
   const halfSpan = span * 0.5;
-  const oldHalfSpan = baseLevel.span * 0.5;
 
   // Canyon depth ±0.6 m, proportional water line
   const depthDelta = (rng() * 2 - 1) * 0.6;
-  const canyonDepth = Math.round(Math.max(4.6, Math.min(9.5, baseLevel.canyonDepth + depthDelta)) * 10) / 10;
+  const canyonDepth = Math.round(Math.max(4.6, Math.min(9.5, srcDepth + depthDelta)) * 10) / 10;
   const waterY = Math.round(Math.min(-3.2, -canyonDepth + 1.4) * 10) / 10;
 
-  // Rebuild cliff anchors to fit new halfSpan & place riverbed pier pads at exact symmetric fractions (1/2, 1/3 & 2/3, 1/4–1/2–3/4…)
-  const origPiers = baseLevel.anchors.filter((a) => a.kind === 'riverbed');
-  const pierCount = origPiers.length;
-  let pierIdx = 0;
-  const anchors = baseLevel.anchors.map((a) => {
-    if (a.kind === 'cliff') {
-      const sign = a.x < 0 ? -1 : 1;
-      const inland = Math.abs(a.x) - oldHalfSpan;
-      const newX = Math.round(sign * (halfSpan + inland) * 2) / 2;
-      const ratio = a.y < -0.5 ? Math.max(0.35, Math.min(0.95, Math.abs(a.y) / baseLevel.canyonDepth)) : 0;
-      const newY = a.y < -0.5 ? Math.round(-canyonDepth * ratio * 10) / 10 : a.y;
-      return { ...a, x: newX, y: newY };
-    }
-    const u = (pierIdx + 1) / (pierCount + 1) - 0.5;
-    pierIdx++;
+  // Build clean symmetric cliff anchors & exact fractional riverbed pier pads (1/2, 1/3 & 2/3, 1/4–1/2–3/4)
+  const midCliffY = Math.round(-canyonDepth * 0.48 * 10) / 10;
+  const anchors: BridgeLevel['anchors'] = [
+    { x: Math.round(-(halfSpan + 5) * 2) / 2, y: 0, kind: 'cliff', label: 'Bank Anchor' },
+    { x: Math.round(-(halfSpan + 2.5) * 2) / 2, y: 0, kind: 'cliff', label: 'Bank Anchor' },
+    { x: Math.round(-halfSpan * 2) / 2, y: midCliffY, kind: 'cliff' },
+  ];
+  for (let i = 0; i < srcPierCount; i++) {
+    const u = (i + 1) / (srcPierCount + 1) - 0.5;
     const newX = Math.abs(u) < 1e-9 ? 0 : Math.round(u * span * 100) / 100;
-    return { ...a, x: newX, y: Math.round((-canyonDepth + 0.9) * 10) / 10 };
-  });
+    anchors.push({
+      x: newX,
+      y: Math.round((-canyonDepth + 0.9) * 10) / 10,
+      kind: 'riverbed',
+      label: 'Pier Pad',
+    });
+  }
+  anchors.push(
+    { x: Math.round(halfSpan * 2) / 2, y: midCliffY, kind: 'cliff' },
+    { x: Math.round((halfSpan + 2.5) * 2) / 2, y: 0, kind: 'cliff', label: 'Bank Anchor' },
+    { x: Math.round((halfSpan + 5) * 2) / 2, y: 0, kind: 'cliff', label: 'Bank Anchor' }
+  );
 
   // Vary fleet picks within the contract's weight tier while keeping peak mass class
   const maxBaseMass = Math.max(...baseContract.convoy.map((c) => VEHICLE_SPECS[c.kind].mass));
@@ -793,11 +1396,11 @@ export function resolveProceduralContract(
   });
 
   const pierText =
-    origPiers.length === 0
+    srcPierCount === 0
       ? 'NO river piers'
-      : origPiers.length === 1
+      : srcPierCount === 1
       ? '1 pier pad'
-      : `${origPiers.length} pier pads`;
+      : `${srcPierCount} pier pads`;
   const siteSummary = `${span} m span · ${pierText}`;
 
   return {
@@ -807,6 +1410,7 @@ export function resolveProceduralContract(
       convoy,
     },
     levelOverride: {
+      id: baseContract.id,
       span,
       canyonDepth,
       waterY,

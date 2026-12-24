@@ -40,6 +40,7 @@ import {
   CAREER_SHOP_ITEMS,
   createEmptyBonusUsage,
   createInitialBonusUsageForContract,
+  CURATED_CONTRACT_COUNT,
   EMERGENCY_LOAN_AMOUNT,
   EMERGENCY_LOAN_THRESHOLD,
   getAvailableCountForTier,
@@ -49,18 +50,24 @@ import {
   CAREER_CONTRACTS,
   getConvoySizeMultiplier,
   getDeckMaterialShopId,
+  getEndlessContract,
+  getHighestUnlockedEndlessIndex,
   getMemberMaterialShopId,
   getNextContract,
   getNextLightestConvoyKg,
   getShopItem,
   getTemplateShopId,
   isBonusTierPlayable,
+  isContractUnlocked,
   isDeckMaterialUnlocked,
+  isEndlessContractId,
   isMemberMaterialUnlocked,
   isTemplateUnlocked,
   isVehicleUsedInTier,
   loadCareerState,
+  makeEndlessContractId,
   markLighterSoloVehiclesCleared,
+  parseEndlessIndex,
   purchaseShopItem,
   recordBonusConvoyUsage,
   resetCareerState,
@@ -173,6 +180,7 @@ export default function App() {
   const [contractBaseNetProfit, setContractBaseNetProfit] = useState<number>(0);
   const [settlementModal, setSettlementModal] = useState<SettlementModalState>(null);
   const [confirmResetCareer, setConfirmResetCareer] = useState<boolean>(false);
+  const [contractsModalOpen, setContractsModalOpen] = useState<boolean>(false);
 
   if (!worldRef.current) {
     // Monumental, solid, live hybrid mega-bridge for the Welcome screen
@@ -451,10 +459,15 @@ export default function App() {
       if (telemetry.outcome === 'passed' && prev === 'running' && !bonusPhaseRef.current) {
         const currentCareer = careerRef.current;
         const contractId = worldRef.current!.level.id;
-        const res = settleMainContractPass(currentCareer, contractId, telemetryRef.current.cost);
+        const res = settleMainContractPass(
+          currentCareer,
+          contractId,
+          telemetryRef.current.cost,
+          currentCareer.careerSeed
+        );
         setCareer(res.state);
         setContractBaseNetProfit(res.netProfit);
-        const contract = getContractById(contractId);
+        const contract = getContractById(contractId, currentCareer.careerSeed);
         const initialUsage = createInitialBonusUsageForContract(contract);
         setBonusUsage(initialUsage);
         const startTier = BONUS_CONVOY_TIERS.find((t) => isBonusTierPlayable(initialUsage, t)) ?? 2;
@@ -672,7 +685,7 @@ export default function App() {
     const world = worldRef.current!;
     world.breakable = true;
     world.loadBareContract(
-      contract.id,
+      contract.levelId,
       isDeckMaterialUnlocked(careerRef.current, contract.recommendedDeck)
         ? contract.recommendedDeck
         : 'timber',
@@ -680,6 +693,7 @@ export default function App() {
       contract.defaultStations,
       levelOverride
     );
+    setContractsModalOpen(false);
     setCareer((prev) => ({
       ...prev,
       activeContractId: contract.id,
@@ -1198,7 +1212,16 @@ export default function App() {
   const displayLoadTier = getConvoyLoadTier(displayLoadKg);
   const estBonusRisk = calcBonusMaintenanceBill(telemetry.cost);
   const estCleanupFee = calcMainCollapseFee(telemetry.cost);
-  const nextContract = getNextContract(activeContract.id);
+  const nextContract = getNextContract(activeContract.id, career.careerSeed);
+  const curatedCompletedCount = CAREER_CONTRACTS.filter((c) =>
+    career.completedContractIds.includes(c.id)
+  ).length;
+  const endlessCompletedIds = career.completedContractIds
+    .filter((id) => isEndlessContractId(id))
+    .sort((a, b) => (parseEndlessIndex(a) ?? 0) - (parseEndlessIndex(b) ?? 0));
+  const endlessCompletedCount = endlessCompletedIds.length;
+  const highestUnlockedEndless = getHighestUnlockedEndlessIndex(career);
+  const campaignFinaleId = CAREER_CONTRACTS[CAREER_CONTRACTS.length - 1].id;
 
   const rawTpl = worldRef.current!.activeTemplate;
   const activeTemplateLabel =
@@ -1255,7 +1278,10 @@ export default function App() {
                   >
                     Continue
                     <span className="welcome-btn-meta">
-                      #{getContractById(career.activeContractId).index} · {formatCash(career.cash)}
+                      {(() => {
+                        const c = getContractById(career.activeContractId, career.careerSeed);
+                        return `#${c.index}${c.isEndless ? ' ∞' : ''}`;
+                      })()} · {formatCash(career.cash)}
                     </span>
                   </button>
                   <button
@@ -1338,9 +1364,18 @@ export default function App() {
           <div className="bankroll-card glass" data-demo="bankroll-card" aria-label="Company bankroll">
             <div className="bankroll-head">
               <span>Company Cash</span>
-              <span className="progress-pill">
-                ✓ {career.completedContractIds.length}/10
-              </span>
+              <button
+                type="button"
+                className="progress-pill progress-pill-btn"
+                onClick={() => setContractsModalOpen(true)}
+                title="Browse all 30 contracts & Endless Firm"
+              >
+                {curatedCompletedCount >= CURATED_CONTRACT_COUNT
+                  ? endlessCompletedCount > 0
+                    ? `∞ +${endlessCompletedCount}`
+                    : `∞ ${CURATED_CONTRACT_COUNT}/${CURATED_CONTRACT_COUNT}`
+                  : `✓ ${curatedCompletedCount}/${CURATED_CONTRACT_COUNT}`}
+              </button>
             </div>
             <div className="bankroll-row">
               <CashStackIcon />
@@ -2315,7 +2350,11 @@ export default function App() {
             aria-labelledby="briefing-title"
           >
             <div className="collapse-modal-head">
-              <span className="briefing-pill">Contract {activeContract.index} / {CAREER_CONTRACTS.length}</span>
+              <span className="briefing-pill">
+                {activeContract.isEndless
+                  ? `Endless #${activeContract.index} · ∞ Master Firm`
+                  : `Contract ${activeContract.index} / ${CURATED_CONTRACT_COUNT} · ${activeContract.chapter}`}
+              </span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <button
                   type="button"
@@ -2559,6 +2598,142 @@ export default function App() {
         </>
       )}
 
+      {/* 30-Level + Endless Firm Contracts Browser Modal */}
+      {gameMode === 'career' && contractsModalOpen && (
+        <>
+          <div className="modal-scrim" onClick={() => setContractsModalOpen(false)} aria-hidden="true" />
+          <div
+            className="career-modal wide contracts-modal glass"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="contracts-modal-title"
+          >
+            <div className="collapse-modal-head">
+              <span className="shop-eyebrow">Career Campaign · 30 Levels + Endless ∞</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span className="shop-cash-pill">
+                  ✓ {curatedCompletedCount}/{CURATED_CONTRACT_COUNT}
+                  {endlessCompletedCount > 0 ? ` · ∞ +${endlessCompletedCount}` : ''}
+                </span>
+                <button
+                  type="button"
+                  className="collapse-close"
+                  onClick={() => setContractsModalOpen(false)}
+                  aria-label="Close contracts"
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <h2 id="contracts-modal-title" className="collapse-title">Select Contract</h2>
+
+            <div className="contracts-scroll">
+              {Array.from(new Set(CAREER_CONTRACTS.map((c) => c.chapter))).map((chapter, chIdx) => {
+                const list = CAREER_CONTRACTS.filter((c) => c.chapter === chapter);
+                const doneInCh = list.filter((c) => career.completedContractIds.includes(c.id)).length;
+                return (
+                  <section key={chapter} className="contracts-chapter">
+                    <div className="contracts-chapter-head">
+                      <span>
+                        <b>Ch. {chIdx + 1}</b> · {chapter}
+                      </span>
+                      <span className="contracts-chapter-meta">
+                        Levels {list[0].index}–{list[list.length - 1].index} · {doneInCh}/{list.length}
+                      </span>
+                    </div>
+                    <div className="contracts-grid">
+                      {list.map((c) => {
+                        const unlocked = isContractUnlocked(career, c.id);
+                        const done = career.completedContractIds.includes(c.id);
+                        const current = activeContract.id === c.id;
+                        const best = career.bestProfitByContract[c.id];
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            disabled={!unlocked}
+                            className={`contract-tile ${done ? 'done' : ''} ${current ? 'current' : ''} ${!unlocked ? 'locked' : ''}`}
+                            onClick={() => loadCareerContract(c.id, true)}
+                            title={
+                              unlocked
+                                ? `#${c.index} ${c.title} · ${c.siteSummary}`
+                                : `Complete Contract #${c.index - 1} to unlock`
+                            }
+                          >
+                            <div className="contract-tile-top">
+                              <span className="contract-tile-num">#{c.index}</span>
+                              <span className="contract-tile-icon">
+                                {done ? '✓' : unlocked ? (current ? '●' : '') : '🔒'}
+                              </span>
+                            </div>
+                            <strong className="contract-tile-name">{c.title}</strong>
+                            <span className="contract-tile-sub">
+                              {done && best !== undefined
+                                ? formatSignedCash(best)
+                                : c.siteSummary.split('·')[0].trim()}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+
+              <section className="contracts-chapter endless-banner">
+                <div className="contracts-chapter-head">
+                  <span>
+                    <b>∞</b> · Endless Firm (31+)
+                  </span>
+                  <span className="contracts-chapter-meta">
+                    {highestUnlockedEndless !== null
+                      ? `${endlessCompletedCount} cleared · Next #${highestUnlockedEndless}`
+                      : 'Complete Contract #30 to unlock'}
+                  </span>
+                </div>
+                {highestUnlockedEndless !== null ? (
+                  <div className="endless-row">
+                    <div className="endless-chips">
+                      {endlessCompletedIds.slice(-6).map((eid) => {
+                        const idx = parseEndlessIndex(eid)!;
+                        return (
+                          <button
+                            key={eid}
+                            type="button"
+                            className="contract-tile done endless-chip"
+                            onClick={() => loadCareerContract(eid, true)}
+                          >
+                            <span>✓ #{idx}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      className="glass-btn-primary endless-launch-btn"
+                      onClick={() =>
+                        loadCareerContract(
+                          makeEndlessContractId(highestUnlockedEndless),
+                          true
+                        )
+                      }
+                    >
+                      Play Endless #{highestUnlockedEndless} (
+                      {getEndlessContract(highestUnlockedEndless, career.careerSeed).title.split(' #')[0]}
+                      ) →
+                    </button>
+                  </div>
+                ) : (
+                  <div className="endless-locked-note">
+                    Finish the 30-level campaign to unlock infinite escalating procedural contracts.
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+
       {/* Career Settlement Modals (Main Collapse / Bonus Collapse / Cash-Out) */}
       {gameMode === 'career' && settlementModal?.kind === 'main-collapse' && (
         <>
@@ -2700,7 +2875,9 @@ export default function App() {
                   className="primary-btn run"
                   onClick={() => loadCareerContract(nextContract.id, true)}
                 >
-                  Next: {nextContract.title} →
+                  {activeContract.id === campaignFinaleId
+                    ? `Next: Endless #${nextContract.index} →`
+                    : `Next: ${nextContract.title} →`}
                 </button>
               )}
               <button
@@ -2725,14 +2902,18 @@ export default function App() {
             aria-labelledby="cashout-title"
           >
             <div className="collapse-modal-head">
-              <span className="outcome-pill passed">✓ Contract Complete</span>
+              <span className="outcome-pill passed">
+                {settlementModal.contractId === campaignFinaleId
+                  ? '🏆 Campaign Complete · Endless Unlocked!'
+                  : '✓ Contract Complete'}
+              </span>
             </div>
             <div className="modal-hero-row">
               <TrophyBannerIcon />
               <div>
                 <h2 id="cashout-title" className="collapse-title">Profits Banked!</h2>
                 <p className="collapse-copy">
-                  Great engineering on <strong>{getContractById(settlementModal.contractId).title}</strong>.
+                  Great engineering on <strong>{getContractById(settlementModal.contractId, career.careerSeed).title}</strong>.
                 </p>
               </div>
             </div>
@@ -2772,7 +2953,9 @@ export default function App() {
                   className="primary-btn run"
                   onClick={() => loadCareerContract(nextContract.id, true)}
                 >
-                  Next: {nextContract.title} →
+                  {activeContract.id === campaignFinaleId
+                    ? `Next: Endless #${nextContract.index} →`
+                    : `Next: ${nextContract.title} →`}
                 </button>
               )}
               <button

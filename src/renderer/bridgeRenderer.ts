@@ -1033,8 +1033,22 @@ function drawBackgroundAndCanyon(
   ctx.fillRect(0, 0, width, height);
 
   // Photorealistic wide-angle mountain & cloud backdrop photograph spanning full height
+  const COASTAL_LEVEL_IDS = new Set([
+    'harbor',
+    'strait',
+    'shipyard',
+    'fjord',
+    'bay-arch',
+    'wind-strait',
+    'steel-delta',
+    'golden-channel',
+    'apex-finale',
+  ]);
+  const isCoastalEndless =
+    world.level.id.startsWith('endless-') &&
+    Number(world.level.id.slice('endless-'.length)) % 2 === 0;
   const backdropKind =
-    world.level.id === 'harbor' || world.level.id === 'strait' ? 'harbor' : 'alpine';
+    COASTAL_LEVEL_IDS.has(world.level.id) || isCoastalEndless ? 'harbor' : 'alpine';
   const backdrop = getBackdrop(backdropKind);
   if (backdrop && backdrop.naturalWidth > 0 && backdrop.naturalHeight > 0) {
     const drawH = height;
@@ -1520,6 +1534,8 @@ function drawDeckMesh(
         norm = f.vonMises / ref;
       }
 
+      if (opts.vizMode === 'tensionCompression' ? Math.abs(norm) <= 0.14 : norm <= 0.14) continue;
+
       const i0 = el[e * 4];
       const i1 = el[e * 4 + 1];
       const i2 = el[e * 4 + 2];
@@ -1555,13 +1571,36 @@ function drawDeckMesh(
     ctx.stroke();
   }
 
-  // Batched single-path pulsing red yield highlight in Test Mode
+  // Batched amber/crimson high-stress & pulsing yield highlights in Test Mode
   if (world.mode === 'test') {
+    let anyHigh = false;
+    ctx.beginPath();
+    for (let e = 0; e < world.numDeckElems; e++) {
+      if (world.deckElemBroken[e]) continue;
+      const util = world.deckElemFields[e].utilization;
+      if (util < 0.72 || util >= 0.90) continue;
+      anyHigh = true;
+      const i0 = el[e * 4];
+      const i1 = el[e * 4 + 1];
+      const i2 = el[e * 4 + 2];
+      const i3 = el[e * 4 + 3];
+      ctx.moveTo(originX + pos[i0 * 2] * scale, originY - pos[i0 * 2 + 1] * scale);
+      ctx.lineTo(originX + pos[i1 * 2] * scale, originY - pos[i1 * 2 + 1] * scale);
+      ctx.lineTo(originX + pos[i2 * 2] * scale, originY - pos[i2 * 2 + 1] * scale);
+      ctx.lineTo(originX + pos[i3 * 2] * scale, originY - pos[i3 * 2 + 1] * scale);
+      ctx.closePath();
+    }
+    if (anyHigh) {
+      ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
     let anyYield = false;
     ctx.beginPath();
     for (let e = 0; e < world.numDeckElems; e++) {
       if (world.deckElemBroken[e]) continue;
-      if (world.deckElemFields[e].utilization < 0.95) continue;
+      if (world.deckElemFields[e].utilization < 0.90) continue;
       anyYield = true;
       const i0 = el[e * 4];
       const i1 = el[e * 4 + 1];
@@ -1574,8 +1613,8 @@ function drawDeckMesh(
       ctx.closePath();
     }
     if (anyYield) {
-      ctx.strokeStyle = `rgba(255, 65, 90, ${0.4 + 0.55 * yieldPulse})`;
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = `rgba(255, 38, 72, ${0.52 + 0.48 * yieldPulse})`;
+      ctx.lineWidth = 2.0;
       ctx.stroke();
     }
   }
@@ -1841,6 +1880,13 @@ function drawMembersAndJoints(
       continue;
     }
 
+    const stressOverlayAlpha = (ratio: number): number => {
+      const clamped = Math.min(1, Math.max(0, ratio));
+      if (clamped <= 0.14) return 0;
+      const eff = (clamped - 0.14) / 0.86;
+      return Math.min(0.94, Math.pow(eff, 0.62) * 0.94);
+    };
+
     let heatColor = '';
     let heatAlpha = 0;
     if (world.mode === 'test') {
@@ -1850,23 +1896,32 @@ function drawMembersAndJoints(
       } else if (opts.vizMode === 'tensionCompression') {
         const norm = m.stress / mat.yieldStress;
         heatColor = sampleColormap('tensionCompression', norm);
-        heatAlpha = Math.min(0.80, 0.14 + Math.min(1, Math.abs(norm)) * 0.66);
+        heatAlpha = stressOverlayAlpha(Math.abs(norm));
       } else if (opts.vizMode === 'strain') {
         const ref = Math.max(0.004, (mat.yieldStress / mat.youngsModulus) * 0.9);
         const norm = Math.abs(m.strain) / ref;
         heatColor = sampleColormap('strain', norm);
-        heatAlpha = Math.min(0.80, 0.14 + Math.min(1, norm) * 0.66);
+        heatAlpha = stressOverlayAlpha(norm);
       } else {
         heatColor = sampleColormap('vonMises', m.utilization);
-        heatAlpha = Math.min(0.80, 0.14 + Math.min(1, m.utilization) * 0.66);
+        heatAlpha = stressOverlayAlpha(m.utilization);
       }
     }
 
-    // Highlight yielding warning glow underneath member
-    if (world.mode === 'test' && m.utilization > 0.78) {
+    // Highlight stress warning glow underneath member
+    if (world.mode === 'test' && m.utilization > 0.75) {
       const pulse = 0.4 + 0.6 * Math.abs(Math.sin(opts.timeSec * 10));
-      ctx.strokeStyle = `rgba(251, 113, 133, ${0.42 * pulse})`;
-      ctx.lineWidth = mat.thicknessPx + 9;
+      ctx.strokeStyle = `rgba(255, 42, 78, ${0.38 + 0.48 * pulse})`;
+      ctx.lineWidth = mat.thicknessPx + 11;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    } else if (world.mode === 'test' && m.utilization > 0.52) {
+      const glowA = Math.min(0.65, 0.22 + (m.utilization - 0.52) * 1.1);
+      ctx.strokeStyle = `rgba(251, 146, 60, ${glowA})`;
+      ctx.lineWidth = mat.thicknessPx + 8;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(ax, ay);
@@ -1918,7 +1973,7 @@ function drawMembersAndJoints(
       if (world.mode === 'test' && heatAlpha > 0) {
         ctx.globalAlpha = heatAlpha;
         ctx.strokeStyle = heatColor;
-        ctx.lineWidth = mat.thicknessPx * 0.96;
+        ctx.lineWidth = mat.thicknessPx * 1.18;
         traceCable();
         ctx.stroke();
       }
