@@ -573,7 +573,6 @@ export function DemoTour({
   }, [active, stepIdx, clearRuntime]);
 
   if (!active) return null;
-  const step = DEMO_STEPS[stepIdx] ?? DEMO_STEPS[0];
 
   return (
     <div className="demo-overlay" aria-live="polite">
@@ -621,7 +620,6 @@ export function DemoTour({
             {stepIdx + 1} / {DEMO_STEPS.length}
           </span>
         </div>
-        <p className="demo-caption">{step.caption}</p>
         <div className="demo-bar-actions">
           <button
             type="button"

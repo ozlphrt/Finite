@@ -3118,11 +3118,12 @@ body,
   bottom: max(14px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  width: min(790px, calc(100vw - 24px));
+  width: auto;
+  max-width: calc(100vw - 24px);
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px 10px;
+  padding: 10px 14px 8px;
   border-radius: 14px;
   background: rgba(15, 23, 38, 0.72);
   backdrop-filter: blur(22px) saturate(150%);
